@@ -40,8 +40,9 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graph
 tray-icon = { version = "0.27.0", default-features = false }
 
 # Tests that make a real window to hide to the tray.
+# Also tests that put COM threads into the state that breaks opening the default audio device.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_System_Threading"] }
 
 [build-dependencies]
 # Embeds assets/playr.ico into playr.exe; does nothing when the target is not Windows.

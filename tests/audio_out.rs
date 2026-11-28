@@ -658,6 +658,63 @@ mod resampler {
     }
 }
 
+mod device_fallback {
+    use std::cell::Cell;
+
+    use playr::audio_out::first_or_fallback;
+
+    const FIRST_ERROR: &str = "default device: activation refused (A)";
+    const FALLBACK_ERROR: &str = "endpoint: in use by another program (B)";
+
+    #[test]
+    fn a_first_choice_that_opens_is_returned_and_the_fallback_never_runs() {
+        let first_runs = Cell::new(0);
+
+        let result = first_or_fallback(
+            || {
+                first_runs.set(first_runs.get() + 1);
+                Ok(17u32)
+            },
+            || -> Option<Result<u32, String>> { panic!("the fallback ran although the first choice opened") },
+        );
+
+        assert_eq!(result, Ok(17));
+        assert_eq!(first_runs.get(), 1, "runs of the first choice");
+    }
+
+    #[test]
+    fn after_the_first_choice_fails_only_a_fallback_that_opens_replaces_its_error() {
+        // (what, what the fallback gives, expected)
+        let cases: [(&str, Option<Result<u32, String>>, Result<u32, String>); 3] = [
+            ("the fallback opens", Some(Ok(29)), Ok(29)),
+            ("the fallback fails too", Some(Err(FALLBACK_ERROR.to_string())), Err(FIRST_ERROR.to_string())),
+            ("there is no fallback", None, Err(FIRST_ERROR.to_string())),
+        ];
+        let mut bad = Vec::new();
+        for (what, fallback, expected) in cases {
+            let (first_runs, fallback_runs) = (Cell::new(0), Cell::new(0));
+
+            let result = first_or_fallback(
+                || {
+                    first_runs.set(first_runs.get() + 1);
+                    Err(FIRST_ERROR.to_string())
+                },
+                || {
+                    fallback_runs.set(fallback_runs.get() + 1);
+                    fallback
+                },
+            );
+
+            let actual = (result, first_runs.get(), fallback_runs.get());
+            let wanted = (expected, 1, 1);
+            if actual != wanted {
+                bad.push(format!("{what}: (result, first runs, fallback runs) {actual:?}, expected {wanted:?}"));
+            }
+        }
+        assert!(bad.is_empty(), "{} case(s) wrong:\n{}", bad.len(), bad.join("\n"));
+    }
+}
+
 #[test]
 fn only_errors_that_end_the_stream_make_the_device_count_as_lost() {
     use cpal::ErrorKind::*;

@@ -351,7 +351,24 @@ pub fn error_kills_stream(kind: cpal::ErrorKind, since: Duration) -> bool {
 
 impl AudioOut {
     pub fn open(shared: Arc<AudioShared>, src_rate: u32, src_channels: usize) -> Result<Self, String> {
-        let device = cpal::default_host().default_output_device().ok_or("no audio output device")?;
+        let host = cpal::default_host();
+        let default = host.default_output_device().ok_or("no audio output device")?;
+        // cpal 0.18 opens the default device through ActivateAudioInterfaceAsync. Once Windows
+        // has delivered an endpoint notification, that activation can fail with
+        // RPC_E_CHANGED_MODE for the rest of the process (cpal issue #1402), while the endpoint
+        // itself still opens directly. Only the fallback, not the first choice: cpal reports a
+        // change of default device on a default-device stream, so playr reopens on the new
+        // default; a directly opened endpoint gets no such report and stays put.
+        first_or_fallback(
+            || Self::open_on(&default, shared.clone(), src_rate, src_channels),
+            || {
+                let endpoint = cfg!(windows).then(|| default.id().ok().and_then(|id| host.device_by_id(&id))).flatten()?;
+                Some(Self::open_on(&endpoint, shared.clone(), src_rate, src_channels))
+            },
+        )
+    }
+
+    fn open_on(device: &cpal::Device, shared: Arc<AudioShared>, src_rate: u32, src_channels: usize) -> Result<Self, String> {
         let build = |rate: u32, channels: u16| {
             let cb_shared = shared.clone();
             let err_shared = shared.clone();
@@ -426,4 +443,17 @@ impl AudioOut {
             r.reset();
         }
     }
+}
+
+/// `first`'s result, or when it fails, `fallback`'s success. A fallback that is not available
+/// (`None`) or fails too leaves `first`'s error, which says what went wrong with the device
+/// the user expects to hear.
+pub fn first_or_fallback<T>(
+    first: impl FnOnce() -> Result<T, String>,
+    fallback: impl FnOnce() -> Option<Result<T, String>>,
+) -> Result<T, String> {
+    first().or_else(|failed| match fallback() {
+        Some(Ok(value)) => Ok(value),
+        Some(Err(_)) | None => Err(failed),
+    })
 }
