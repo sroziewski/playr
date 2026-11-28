@@ -1,0 +1,116 @@
+{
+ "data": {
+  "searchV2": {
+   "artists": {
+    "items": [
+     {
+      "__typename": "ArtistResponseWrapper",
+      "data": {
+       "__typename": "Artist",
+       "profile": {
+        "name": "Band of Horses"
+       },
+       "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF",
+       "visuals": {
+        "avatarImage": {
+         "sources": [
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6761610000e5eb2cb57b092374b2f975ee9adc",
+           "width": 640
+          },
+          {
+           "height": 160,
+           "url": "https://i.scdn.co/image/ab6761610000f1782cb57b092374b2f975ee9adc",
+           "width": 160
+          },
+          {
+           "height": 320,
+           "url": "https://i.scdn.co/image/ab676161000051742cb57b092374b2f975ee9adc",
+           "width": 320
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "__typename": "ArtistResponseWrapper",
+      "data": {
+       "__typename": "Artist",
+       "profile": {
+        "name": "Band Of Skulls"
+       },
+       "uri": "spotify:artist:4ddt8PPvmWrI9mJQy1VrIG",
+       "visuals": {
+        "avatarImage": {
+         "sources": [
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6761610000e5ebcc5bb49beae0f79cfcfc02e4",
+           "width": 640
+          },
+          {
+           "height": 160,
+           "url": "https://i.scdn.co/image/ab6761610000f178cc5bb49beae0f79cfcfc02e4",
+           "width": 160
+          },
+          {
+           "height": 320,
+           "url": "https://i.scdn.co/image/ab67616100005174cc5bb49beae0f79cfcfc02e4",
+           "width": 320
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "__typename": "ArtistResponseWrapper",
+      "data": {
+       "__typename": "Artist",
+       "profile": {
+        "name": "Lord Huron"
+       },
+       "uri": "spotify:artist:6ltzsmQQbmdoHHbLZ4ZN25",
+       "visuals": {
+        "avatarImage": {
+         "sources": [
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6761610000e5eb0d4d3bb72e9375017fd94f71",
+           "width": 640
+          },
+          {
+           "height": 160,
+           "url": "https://i.scdn.co/image/ab6761610000f1780d4d3bb72e9375017fd94f71",
+           "width": 160
+          },
+          {
+           "height": 320,
+           "url": "https://i.scdn.co/image/ab676161000051740d4d3bb72e9375017fd94f71",
+           "width": 320
+          }
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "pagingInfo": {
+     "limit": 3,
+     "nextOffset": 3
+    },
+    "totalCount": 101
+   },
+   "query": "band of horses"
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "9acba2a6-ecf3-bd66-b7e1-216fbdca5b2c/25Bb"
+   }
+  }
+ }
+}

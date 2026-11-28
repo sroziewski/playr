@@ -23,6 +23,7 @@ pub enum Kind {
     Track,
     Episode,
     Show,
+    Artist,
 }
 
 impl Kind {
@@ -33,6 +34,7 @@ impl Kind {
             Kind::Track => "track",
             Kind::Episode => "episode",
             Kind::Show => "show",
+            Kind::Artist => "artist",
         }
     }
 }
@@ -63,6 +65,7 @@ pub fn parse_url(url: &str) -> Option<(Kind, String)> {
         "track" => Kind::Track,
         "episode" => Kind::Episode,
         "show" => Kind::Show,
+        "artist" => Kind::Artist,
         _ => return None,
     };
     let id = *parts.get(1)?;

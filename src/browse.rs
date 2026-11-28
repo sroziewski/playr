@@ -61,13 +61,41 @@ impl Item {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Listing {
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListingOf<C, I> {
     /// The channel the videos come from, for a channel's own list.
-    pub channel: Option<Channel>,
-    pub items: Vec<Item>,
+    pub channel: Option<C>,
+    pub items: Vec<I>,
     /// A full page came back, so asking for the next one may find more.
     pub more: bool,
+}
+
+impl<C, I> Default for ListingOf<C, I> {
+    fn default() -> Self {
+        Self { channel: None, items: Vec::new(), more: false }
+    }
+}
+
+pub type Listing = ListingOf<Channel, Item>;
+
+pub trait Keyed {
+    fn key(&self) -> &str;
+}
+
+impl Keyed for Item {
+    fn key(&self) -> &str {
+        &self.id
+    }
+}
+
+pub trait Searching {
+    fn is_search(&self) -> bool;
+}
+
+impl Searching for Query {
+    fn is_search(&self) -> bool {
+        matches!(self, Query::Search { .. })
+    }
 }
 
 /// What `input` asks for: a channel (a channel address or `@handle`), or else a search.
@@ -220,27 +248,33 @@ pub enum Back {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct View {
-    pub query: Query,
-    pub listing: Listing,
+pub struct ViewOf<Q, C, I> {
+    pub query: Q,
+    pub listing: ListingOf<C, I>,
 }
+
+pub type View = ViewOf<Query, Channel, Item>;
 
 /// A page to fetch: the `have` is how many videos the list already holds.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Request {
+pub struct RequestOf<Q> {
     pub id: u64,
-    pub query: Query,
+    pub query: Q,
     pub have: usize,
     pub append: bool,
 }
 
+pub type Request = RequestOf<Query>;
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct Failed {
-    pub query: Query,
+pub struct FailedOf<Q> {
+    pub query: Q,
     pub append: bool,
     pub back: Back,
     pub message: String,
 }
+
+pub type Failed = FailedOf<Query>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arrival {
@@ -255,28 +289,36 @@ pub enum Arrival {
 
 /// What the YouTube window shows and is waiting for. The list on screen stays until the next
 /// one has arrived, so cancelling or a failure leaves it (and the way back) as it was.
-#[derive(Debug, Default)]
-pub struct Nav {
-    pub view: Option<View>,
+#[derive(Debug)]
+pub struct NavOf<Q, C, I> {
+    pub view: Option<ViewOf<Q, C, I>>,
     /// The search results a channel was opened from.
-    pub back: Option<View>,
-    pub error: Option<Failed>,
-    pending: Option<(Request, Back)>,
+    pub back: Option<ViewOf<Q, C, I>>,
+    pub error: Option<FailedOf<Q>>,
+    pending: Option<(RequestOf<Q>, Back)>,
     last_id: u64,
 }
 
-impl Nav {
+impl<Q, C, I> Default for NavOf<Q, C, I> {
+    fn default() -> Self {
+        Self { view: None, back: None, error: None, pending: None, last_id: 0 }
+    }
+}
+
+pub type Nav = NavOf<Query, Channel, Item>;
+
+impl<Q: Clone + PartialEq + Searching, C, I: Keyed> NavOf<Q, C, I> {
     /// Starts waiting for `query` (its next page with `append`), forgetting any earlier wait.
-    pub fn ask(&mut self, query: Query, append: bool, back: Back) -> Request {
+    pub fn ask(&mut self, query: Q, append: bool, back: Back) -> RequestOf<Q> {
         self.error = None;
         self.last_id += 1;
         let have = if append { self.view.as_ref().map_or(0, |v| v.listing.items.len()) } else { 0 };
-        let request = Request { id: self.last_id, query, have, append };
+        let request = RequestOf { id: self.last_id, query, have, append };
         self.pending = Some((request.clone(), back));
         request
     }
 
-    pub fn pending(&self) -> Option<&Request> {
+    pub fn pending(&self) -> Option<&RequestOf<Q>> {
         self.pending.as_ref().map(|(r, _)| r)
     }
 
@@ -284,17 +326,17 @@ impl Nav {
         self.pending = None;
     }
 
-    pub fn arrived(&mut self, id: u64, result: Result<Listing, String>) -> Arrival {
+    pub fn arrived(&mut self, id: u64, result: Result<ListingOf<C, I>, String>) -> Arrival {
         let Some((request, back)) = self.pending.take_if(|(r, _)| r.id == id) else { return Arrival::Stale };
         match result {
             Err(message) => {
-                self.error = Some(Failed { query: request.query, append: request.append, back, message });
+                self.error = Some(FailedOf { query: request.query, append: request.append, back, message });
                 Arrival::Failed
             }
             Ok(listing) if request.append => {
                 if let Some(view) = self.view.as_mut().filter(|v| v.query == request.query) {
-                    let mut known: HashSet<String> = view.listing.items.iter().map(|i| i.id.clone()).collect();
-                    view.listing.items.extend(listing.items.into_iter().filter(|i| known.insert(i.id.clone())));
+                    let mut known: HashSet<String> = view.listing.items.iter().map(|i| i.key().to_string()).collect();
+                    view.listing.items.extend(listing.items.into_iter().filter(|i| known.insert(i.key().to_string())));
                     view.listing.more = listing.more;
                 }
                 Arrival::More
@@ -304,27 +346,27 @@ impl Nav {
                 match back {
                     Back::Clear => self.back = None,
                     Back::FromResults => {
-                        if let Some(results) = shown.filter(|v| matches!(v.query, Query::Search { .. })) {
+                        if let Some(results) = shown.filter(|v| v.query.is_search()) {
                             self.back = Some(results);
                         }
                     }
                     Back::Keep => {}
                 }
-                self.view = Some(View { query: request.query, listing });
+                self.view = Some(ViewOf { query: request.query, listing });
                 Arrival::New
             }
         }
     }
 
     /// The request that failed, asked again.
-    pub fn retry(&mut self) -> Option<Request> {
+    pub fn retry(&mut self) -> Option<RequestOf<Q>> {
         let failed = self.error.take()?;
         Some(self.ask(failed.query, failed.append, failed.back))
     }
 
     /// The next page of the list shown, while there may be one and the list is not at
     /// [`MAX_ITEMS`].
-    pub fn more(&mut self) -> Option<Request> {
+    pub fn more(&mut self) -> Option<RequestOf<Q>> {
         let query = self.view.as_ref().filter(|v| v.listing.more && v.listing.items.len() < MAX_ITEMS)?.query.clone();
         Some(self.ask(query, true, Back::Keep))
     }
@@ -345,7 +387,7 @@ impl Nav {
 
     /// The videos of the lists that can be on screen: the one shown and the one back leads to.
     pub fn shown_ids(&self) -> HashSet<String> {
-        [&self.view, &self.back].into_iter().flatten().flat_map(|v| v.listing.items.iter().map(|i| i.id.clone())).collect()
+        [&self.view, &self.back].into_iter().flatten().flat_map(|v| v.listing.items.iter().map(|i| i.key().to_string())).collect()
     }
 }
 

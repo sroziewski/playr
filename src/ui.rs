@@ -23,7 +23,9 @@ use crate::net;
 use crate::player::{Player, State, Status};
 use crate::radio::{self, Station};
 use crate::subtitles::Subtitles;
+use crate::spotify_browse;
 use crate::ui_browse::Browser;
+use crate::ui_spotify::SpotifyBrowser;
 use crate::video_gl::VideoRenderer;
 use crate::youtube::{self, Caption, CaptionKind, Choice, Video};
 
@@ -62,6 +64,7 @@ pub struct App {
     history_checking: Arc<AtomicBool>,
     bitrate_shown: Option<bitrate::Display>,
     browser: Browser,
+    spotify: SpotifyBrowser,
     tray: crate::tray::Tray,
 }
 
@@ -114,6 +117,7 @@ impl App {
             history_checking: Arc::new(AtomicBool::new(false)),
             bitrate_shown: None,
             browser: Browser::default(),
+            spotify: SpotifyBrowser::default(),
             tray,
         };
         if let Some(target) = initial {
@@ -305,6 +309,10 @@ impl App {
 
     /// Plays `target`, or shows the channel's videos when it is a YouTube channel address.
     fn open_target(&mut self, ctx: &egui::Context, target: String) {
+        if let Some(artist) = spotify_browse::artist_link(&target) {
+            self.spotify.open_channel(ctx, artist, self.player.shared.cookie_jar());
+            return;
+        }
         match browse::channel_url(&target).filter(|_| net::is_url(&target)) {
             Some(channel) => self.browser.open_channel(ctx, channel),
             None => self.player.open(target),
@@ -356,7 +364,7 @@ impl App {
         }
         // The YouTube window owns the keys while open: Escape closes it, Space presses its
         // focused button.
-        if self.browser.open {
+        if self.browser.open || self.spotify.open {
             return;
         }
         let keys: Vec<Key> = ctx.input(|i| {
@@ -385,6 +393,7 @@ impl App {
                 Shortcut::OpenFile => self.open_dialog(),
                 Shortcut::OpenUrl => self.url_open = true,
                 Shortcut::OpenYouTube => self.browser.show_window(),
+                Shortcut::OpenSpotify => self.spotify.show_window(),
                 Shortcut::ToggleFullscreen => Self::toggle_fullscreen(ctx),
                 Shortcut::LeaveFullscreen => {
                     if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
@@ -404,7 +413,7 @@ impl App {
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
         let response = ui.interact(rect, ui.scope_id().with("stage"), egui::Sense::click());
-        let dialog = self.url_open || self.browser.open || self.browser.just_closed();
+        let dialog = self.url_open || self.browser.open || self.browser.just_closed() || self.spotify.open || self.spotify.just_closed();
         let allowed = controls::stage_input_allowed(dialog, egui::Popup::is_any_open(ui.ctx()));
         let action = controls::stage_step(
             &mut self.last_click_paused,
@@ -599,6 +608,9 @@ impl App {
             }
             if ui.button("YouTube").on_hover_text("Search YouTube or browse a channel's newest videos (Y)").clicked() {
                 self.browser.show_window();
+            }
+            if ui.button("Spotify").on_hover_text("Search Spotify or browse an artist or podcast (S)").clicked() {
+                self.spotify.show_window();
             }
             let cookie_tip = match self.player.shared.cookies_path() {
                 Some(p) => format!("Cookies file: {}\nClick to choose another", p.display()),
@@ -1069,7 +1081,7 @@ impl eframe::App for App {
         let idle = self.last_motion.elapsed();
         // Never hide the controls from under a slider being dragged or an open menu.
         let interacting = self.seek_drag.is_some() || ctx.egui_is_using_pointer() || ctx.any_popup_open();
-        let auto_hide = status.video.is_some() && playing && !self.url_open && !self.browser.open && !interacting;
+        let auto_hide = status.video.is_some() && playing && !self.url_open && !self.browser.open && !self.spotify.open && !interacting;
         let controls_shown = !auto_hide || idle < CONTROLS_HIDE_AFTER;
         self.draw_stage(ui, &status, controls_shown);
 
@@ -1089,6 +1101,9 @@ impl eframe::App for App {
             self.draw_url_dialog(&ctx);
         }
         if let Some(url) = self.browser.show(&ctx, youtube::video_id(&status.source).as_deref()) {
+            self.player.open(url);
+        }
+        if let Some(url) = self.spotify.show(&ctx, &status.source, self.player.shared.cookie_jar()) {
             self.player.open(url);
         }
         let windowed = ctx.input(|i| !corner::defer_placement(i.viewport().fullscreen.unwrap_or(false), i.viewport().maximized.unwrap_or(false)));

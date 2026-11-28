@@ -1,0 +1,209 @@
+{
+ "data": {
+  "searchV2": {
+   "playlists": {
+    "items": [
+     {
+      "__typename": "PlaylistResponseWrapper",
+      "data": {
+       "__typename": "Playlist",
+       "attributes": [],
+       "format": "",
+       "images": {
+        "items": [
+         {
+          "sources": [
+           {
+            "height": 640,
+            "url": "https://mosaic.scdn.co/640/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02462bb48f3d752ff0af12b414ab67616d00001e028bdedcb3d7502a89e9783d85",
+            "width": 640
+           },
+           {
+            "height": 300,
+            "url": "https://mosaic.scdn.co/300/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02462bb48f3d752ff0af12b414ab67616d00001e028bdedcb3d7502a89e9783d85",
+            "width": 300
+           },
+           {
+            "height": 60,
+            "url": "https://mosaic.scdn.co/60/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02462bb48f3d752ff0af12b414ab67616d00001e028bdedcb3d7502a89e9783d85",
+            "width": 60
+           }
+          ]
+         }
+        ]
+       },
+       "name": "Band of Horses - best of",
+       "ownerV2": {
+        "__typename": "UserResponseWrapper",
+        "data": {
+         "__typename": "User",
+         "avatar": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/718906763_10238994852383120_7941310415225186722_n.jpg?stp=cp1_dst-jpg_s50x50_tt6&_nc_cat=106&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=28885b&_nc_ohc=gqcLVSF4-2YQ7kNvwHCPv9z&_nc_oc=AdpfLPVFRef8bthg_IItr92OYz2BGNcdlCYotY7OYzTn2gFAJ7sjQ2gNzd4roBshPxr-m3BHhBsEqvAYMo7M3to4&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=OVk9s9OEORizAiKeD7Re-g&_nc_tpa=Q5bMBQK8H9FHs3D92tTQxMDq5SkvdsiJbM43_hi0q1M_R6LsEqAjymsNAghC6Rb3H-VhwJKndULG&oh=00_AQX9OGf64pu_V1yK0LVWoc2MONIRQibSRnnCXBXF8ym6AA&oe=6B10815E",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/718906763_10238994852383120_7941310415225186722_n.jpg?stp=cp1_dst-jpg_s320x320_tt6&_nc_cat=106&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=08baa4&_nc_ohc=gqcLVSF4-2YQ7kNvwHCPv9z&_nc_oc=AdpfLPVFRef8bthg_IItr92OYz2BGNcdlCYotY7OYzTn2gFAJ7sjQ2gNzd4roBshPxr-m3BHhBsEqvAYMo7M3to4&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=OVk9s9OEORizAiKeD7Re-g&_nc_tpa=Q5bMBQIb6P4s6VDwieWb3zfNvKX5m9wgKGvHJwV1h9Lc92nGD92Gh96nAhedgyQC0cHOtr9j61if&oh=00_AQXqjjEVB0TgcFej4wMe544zogHSJDbwjwADCEuUy8Ybdw&oe=6B10815E",
+            "width": 300
+           }
+          ]
+         },
+         "name": "Mat Arnell",
+         "socialHandle": null,
+         "uri": "spotify:user:12121412920",
+         "username": "12121412920"
+        }
+       },
+       "uri": "spotify:playlist:2VTAlM3fjGky6WaDbPhO3K"
+      }
+     },
+     {
+      "__typename": "PlaylistResponseWrapper",
+      "data": {
+       "__typename": "Playlist",
+       "attributes": [
+        {
+         "key": "request_id",
+         "value": "ssp~066154b8a6d91849be609ceb3e818bc47502"
+        },
+        {
+         "key": "image_url",
+         "value": "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img/radio-mobile/artist/0OdUWJ0sBjDrqHygGUXeCF/en"
+        },
+        {
+         "key": "header_image_url_desktop",
+         "value": "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img/radio-desktop/artist/0OdUWJ0sBjDrqHygGUXeCF/en"
+        },
+        {
+         "key": "should_show_promo_disclosure",
+         "value": "true"
+        },
+        {
+         "key": "send-impression-for-rows",
+         "value": "true"
+        },
+        {
+         "key": "correlation-id",
+         "value": "ssp~066154b8a6d91849be609ceb3e818bc47502"
+        }
+       ],
+       "format": "inspiredby-mix",
+       "images": {
+        "items": [
+         {
+          "sources": [
+           {
+            "height": null,
+            "url": "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img/radio/artist/0OdUWJ0sBjDrqHygGUXeCF/en",
+            "width": null
+           }
+          ]
+         }
+        ]
+       },
+       "name": "Band of Horses Radio",
+       "ownerV2": {
+        "__typename": "UserResponseWrapper",
+        "data": {
+         "__typename": "User",
+         "avatar": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67757000003b8255c25988a6ac314394d3fbf5",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab6775700000ee8555c25988a6ac314394d3fbf5",
+            "width": 300
+           }
+          ]
+         },
+         "name": "Spotify",
+         "socialHandle": null,
+         "uri": "spotify:user:spotify",
+         "username": "spotify"
+        }
+       },
+       "uri": "spotify:playlist:37i9dQZF1E4tcQYL2Wtnge"
+      }
+     },
+     {
+      "__typename": "PlaylistResponseWrapper",
+      "data": {
+       "__typename": "Playlist",
+       "attributes": [],
+       "format": "",
+       "images": {
+        "items": [
+         {
+          "sources": [
+           {
+            "height": 640,
+            "url": "https://mosaic.scdn.co/640/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02347d0e5dc865e987d015a44fab67616d00001e028d1a834dd4b6f6ca997da6a4",
+            "width": 640
+           },
+           {
+            "height": 300,
+            "url": "https://mosaic.scdn.co/300/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02347d0e5dc865e987d015a44fab67616d00001e028d1a834dd4b6f6ca997da6a4",
+            "width": 300
+           },
+           {
+            "height": 60,
+            "url": "https://mosaic.scdn.co/60/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02347d0e5dc865e987d015a44fab67616d00001e028d1a834dd4b6f6ca997da6a4",
+            "width": 60
+           }
+          ]
+         }
+        ]
+       },
+       "name": "Band of Horses Setlist 2026",
+       "ownerV2": {
+        "__typename": "UserResponseWrapper",
+        "data": {
+         "__typename": "User",
+         "avatar": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/910649126_10233808099280258_6385475510637407248_n.avif?stp=cp1_dst-jpg_s50x50_tt6&_nc_cat=102&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=28885b&_nc_ohc=N9gUD26p4jkQ7kNvwFNt1hM&_nc_oc=Adretk-4f69FHwr-FO6qcpAGJy88k9gsDiLHpWy42-1abtaVuuvCZaI0hIJr3jvT4cjhhYAjkAoTQRpk1jGd7gQg&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=XjdzTDlR64AHf-9CvmozzQ&_nc_tpa=Q5bMBQIxJ91-ZQYMJ3U9DqAFBAaHSco8NJUiwagqkUSloHmeOXsRr5db1itOQ9Mujg_0u8A9NMaT&oh=00_AQUaC-2tVDHCcn71-hK84xmU6ife9Oq0cDS-DKoQvlY2gw&oe=6B10924B",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/910649126_10233808099280258_6385475510637407248_n.avif?stp=cp1_dst-jpg_s320x320_tt6&_nc_cat=102&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=08baa4&_nc_ohc=N9gUD26p4jkQ7kNvwFNt1hM&_nc_oc=Adretk-4f69FHwr-FO6qcpAGJy88k9gsDiLHpWy42-1abtaVuuvCZaI0hIJr3jvT4cjhhYAjkAoTQRpk1jGd7gQg&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=XjdzTDlR64AHf-9CvmozzQ&_nc_tpa=Q5bMBQIPPmrIR5b6BenRz0xmPUdbB_st-tGFQVQcO7TnGrRFQ4UHxR3Wo5xMi--urk44NSbNMEdD&oh=00_AQULv_HjGP_GH5jmTQZGqj5ibbU8VmDpcfmj5ut4PIlx1w&oe=6B10924B",
+            "width": 300
+           }
+          ]
+         },
+         "name": "Noah Carter",
+         "socialHandle": null,
+         "uri": "spotify:user:1250259701",
+         "username": "1250259701"
+        }
+       },
+       "uri": "spotify:playlist:4TkC9kCUjsSWkMK6Uimmf8"
+      }
+     }
+    ],
+    "pagingInfo": {
+     "limit": 3,
+     "nextOffset": 3
+    },
+    "totalCount": 202
+   },
+   "query": "band of horses"
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "1a2f985e-e549-a87d-887e-e5346bc2b5b6/9Gkd"
+   }
+  }
+ }
+}

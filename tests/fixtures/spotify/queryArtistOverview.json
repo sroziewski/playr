@@ -1,0 +1,1829 @@
+{
+ "data": {
+  "artistUnion": {
+   "__typename": "Artist",
+   "discography": {
+    "albums": {
+     "items": [
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02347d0e5dc865e987d015a44f",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851347d0e5dc865e987d015a44f",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273347d0e5dc865e987d015a44f",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 20,
+           "month": 3,
+           "precision": "DAY",
+           "year": 2026
+          },
+          "id": "3Ed5gXhHQZGZDq3LurjY2l",
+          "label": "Sub Pop Records",
+          "name": "Everything All The Time (20th Anniversary Edition)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 24
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:3Ed5gXhHQZGZDq3LurjY2l"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e0249f4f21d80fb697edb4a5702",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d0000485149f4f21d80fb697edb4a5702",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b27349f4f21d80fb697edb4a5702",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 18,
+           "month": 1,
+           "precision": "DAY",
+           "year": 2024
+          },
+          "id": "4eH7TavVAjpfLQo0Goi5vM",
+          "label": "Huger Lewis and The Dudes, Inc",
+          "name": "Acoustic at the Ryman Vol. 2 (Live)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 12
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:4eH7TavVAjpfLQo0Goi5vM"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02177de49b11e58ce1ec46fbf9",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851177de49b11e58ce1ec46fbf9",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273177de49b11e58ce1ec46fbf9",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 4,
+           "month": 3,
+           "precision": "DAY",
+           "year": 2022
+          },
+          "id": "6oDxFhDxCrSxiPgy6Xlact",
+          "label": "BMG Rights Management (US) LLC",
+          "name": "Things Are Great",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 10
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:6oDxFhDxCrSxiPgy6Xlact"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e028d1a834dd4b6f6ca997da6a4",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048518d1a834dd4b6f6ca997da6a4",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2738d1a834dd4b6f6ca997da6a4",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 10,
+           "month": 6,
+           "precision": "DAY",
+           "year": 2016
+          },
+          "id": "4xBayAng8qIv3227mj3xjN",
+          "label": "UMGRI Interscope",
+          "name": "Why Are You OK",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 12
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:4xBayAng8qIv3227mj3xjN"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02f1dbd3330ad2167278f71460",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851f1dbd3330ad2167278f71460",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273f1dbd3330ad2167278f71460",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 11,
+           "month": 2,
+           "precision": "DAY",
+           "year": 2014
+          },
+          "id": "7aXRvfGlrAyi8ALrvQBWTR",
+          "label": "Brown Records",
+          "name": "Acoustic at The Ryman (Live)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 11
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:7aXRvfGlrAyi8ALrvQBWTR"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e0219bd0bc55b449812d4a8d58e",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d0000485119bd0bc55b449812d4a8d58e",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b27319bd0bc55b449812d4a8d58e",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 17,
+           "month": 9,
+           "precision": "DAY",
+           "year": 2012
+          },
+          "id": "5XGwgWYQQK8tHwoNuLMCP9",
+          "label": "Columbia",
+          "name": "Mirage Rock",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 12
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:5XGwgWYQQK8tHwoNuLMCP9"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e028bdedcb3d7502a89e9783d85",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048518bdedcb3d7502a89e9783d85",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2738bdedcb3d7502a89e9783d85",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 14,
+           "month": 5,
+           "precision": "DAY",
+           "year": 2010
+          },
+          "id": "08fkw9uDP2KET6cPIl74Xo",
+          "label": "Columbia",
+          "name": "Infinite Arms",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 12
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:08fkw9uDP2KET6cPIl74Xo"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 9,
+           "month": 10,
+           "precision": "DAY",
+           "year": 2007
+          },
+          "id": "0zWsqSsamm615uHbVj7uiZ",
+          "label": "Sub Pop Records",
+          "name": "Cease To Begin",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 10
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 21,
+           "month": 3,
+           "precision": "DAY",
+           "year": 2006
+          },
+          "id": "7ik4rjxOnmwnAWWzjj5ni3",
+          "label": "Sub Pop Records",
+          "name": "Everything All The Time",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 10
+          },
+          "type": "ALBUM",
+          "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+         }
+        ]
+       }
+      }
+     ],
+     "totalCount": 9
+    },
+    "compilations": {
+     "items": [],
+     "totalCount": 0
+    },
+    "latest": null,
+    "popularReleasesAlbums": {
+     "items": [
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 21,
+        "month": 3,
+        "precision": "DAY",
+        "year": 2006
+       },
+       "id": "7ik4rjxOnmwnAWWzjj5ni3",
+       "label": "Sub Pop Records",
+       "name": "Everything All The Time",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 10
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 9,
+        "month": 10,
+        "precision": "DAY",
+        "year": 2007
+       },
+       "id": "0zWsqSsamm615uHbVj7uiZ",
+       "label": "Sub Pop Records",
+       "name": "Cease To Begin",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 10
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02177de49b11e58ce1ec46fbf9",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851177de49b11e58ce1ec46fbf9",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273177de49b11e58ce1ec46fbf9",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 4,
+        "month": 3,
+        "precision": "DAY",
+        "year": 2022
+       },
+       "id": "6oDxFhDxCrSxiPgy6Xlact",
+       "label": "BMG Rights Management (US) LLC",
+       "name": "Things Are Great",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 10
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:6oDxFhDxCrSxiPgy6Xlact"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e028d1a834dd4b6f6ca997da6a4",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048518d1a834dd4b6f6ca997da6a4",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2738d1a834dd4b6f6ca997da6a4",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 10,
+        "month": 6,
+        "precision": "DAY",
+        "year": 2016
+       },
+       "id": "4xBayAng8qIv3227mj3xjN",
+       "label": "UMGRI Interscope",
+       "name": "Why Are You OK",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 12
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:4xBayAng8qIv3227mj3xjN"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e028bdedcb3d7502a89e9783d85",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048518bdedcb3d7502a89e9783d85",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2738bdedcb3d7502a89e9783d85",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 14,
+        "month": 5,
+        "precision": "DAY",
+        "year": 2010
+       },
+       "id": "08fkw9uDP2KET6cPIl74Xo",
+       "label": "Columbia",
+       "name": "Infinite Arms",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 12
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:08fkw9uDP2KET6cPIl74Xo"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02f1dbd3330ad2167278f71460",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851f1dbd3330ad2167278f71460",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273f1dbd3330ad2167278f71460",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 11,
+        "month": 2,
+        "precision": "DAY",
+        "year": 2014
+       },
+       "id": "7aXRvfGlrAyi8ALrvQBWTR",
+       "label": "Brown Records",
+       "name": "Acoustic at The Ryman (Live)",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 11
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:7aXRvfGlrAyi8ALrvQBWTR"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02347d0e5dc865e987d015a44f",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851347d0e5dc865e987d015a44f",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273347d0e5dc865e987d015a44f",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 20,
+        "month": 3,
+        "precision": "DAY",
+        "year": 2026
+       },
+       "id": "3Ed5gXhHQZGZDq3LurjY2l",
+       "label": "Sub Pop Records",
+       "name": "Everything All The Time (20th Anniversary Edition)",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 24
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:3Ed5gXhHQZGZDq3LurjY2l"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e024d060e0307ce8382d1cf914a",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048514d060e0307ce8382d1cf914a",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2734d060e0307ce8382d1cf914a",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 11,
+        "month": 4,
+        "precision": "DAY",
+        "year": 2025
+       },
+       "id": "3X8cTQz5QuQyD3vlge6gX1",
+       "label": "Sub Pop Records",
+       "name": "The Funeral (2025 Edit)",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 1
+       },
+       "type": "SINGLE",
+       "uri": "spotify:album:3X8cTQz5QuQyD3vlge6gX1"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e024602ebc547e25f5a89d72270",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048514602ebc547e25f5a89d72270",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2734602ebc547e25f5a89d72270",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 6,
+        "month": 4,
+        "precision": "DAY",
+        "year": 2018
+       },
+       "id": "5Dw1GPGxKN6LfNoiFj3LJY",
+       "label": "Band of Horses",
+       "name": "No One's Gonna Love You (Stockholm Version)",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 1
+       },
+       "type": "SINGLE",
+       "uri": "spotify:album:5Dw1GPGxKN6LfNoiFj3LJY"
+      },
+      {
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e0219bd0bc55b449812d4a8d58e",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d0000485119bd0bc55b449812d4a8d58e",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b27319bd0bc55b449812d4a8d58e",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "day": 17,
+        "month": 9,
+        "precision": "DAY",
+        "year": 2012
+       },
+       "id": "5XGwgWYQQK8tHwoNuLMCP9",
+       "label": "Columbia",
+       "name": "Mirage Rock",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "tracks": {
+        "totalCount": 12
+       },
+       "type": "ALBUM",
+       "uri": "spotify:album:5XGwgWYQQK8tHwoNuLMCP9"
+      }
+     ],
+     "totalCount": 20
+    },
+    "singles": {
+     "items": [
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e024d060e0307ce8382d1cf914a",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048514d060e0307ce8382d1cf914a",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2734d060e0307ce8382d1cf914a",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 11,
+           "month": 4,
+           "precision": "DAY",
+           "year": 2025
+          },
+          "id": "3X8cTQz5QuQyD3vlge6gX1",
+          "label": "Sub Pop Records",
+          "name": "The Funeral (2025 Edit)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:3X8cTQz5QuQyD3vlge6gX1"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e022a4a0a14932c3af4400a6943",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048512a4a0a14932c3af4400a6943",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2732a4a0a14932c3af4400a6943",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 7,
+           "month": 12,
+           "precision": "DAY",
+           "year": 2023
+          },
+          "id": "3gtYfUL2onoTwP7p5bMlsj",
+          "label": "Huger Lewis and The Dudes, Inc",
+          "name": "The General Specific (Live Acoustic)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 2
+          },
+          "type": "EP",
+          "uri": "spotify:album:3gtYfUL2onoTwP7p5bMlsj"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02189dccc7db80d476f576a7f5",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851189dccc7db80d476f576a7f5",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273189dccc7db80d476f576a7f5",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 2,
+           "month": 11,
+           "precision": "DAY",
+           "year": 2023
+          },
+          "id": "0iWt7bkEhUSjEY38tRCA84",
+          "label": "Huger Lewis and The Dudes, Inc",
+          "name": "Is There a Ghost (Live Acoustic)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:0iWt7bkEhUSjEY38tRCA84"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02425a45af762e2c15f0e05a76",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851425a45af762e2c15f0e05a76",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273425a45af762e2c15f0e05a76",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 19,
+           "month": 1,
+           "precision": "DAY",
+           "year": 2022
+          },
+          "id": "4YAEoI4maA0o23Wi1PXhIS",
+          "label": "BMG Rights Management (US) LLC",
+          "name": "Lights",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 3
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:4YAEoI4maA0o23Wi1PXhIS"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02315897a005db3457c4c92f82",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851315897a005db3457c4c92f82",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273315897a005db3457c4c92f82",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 30,
+           "month": 11,
+           "precision": "DAY",
+           "year": 2021
+          },
+          "id": "61vxXUEGkH0Gxz0pFszyny",
+          "label": "BMG Rights Management (US) LLC",
+          "name": "In Need of Repair",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 2
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:61vxXUEGkH0Gxz0pFszyny"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02acaae2ad6164922352372d52",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851acaae2ad6164922352372d52",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273acaae2ad6164922352372d52",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 12,
+           "month": 10,
+           "precision": "DAY",
+           "year": 2021
+          },
+          "id": "0uNxQ3GfVggbTMlmZtPwQy",
+          "label": "BMG Rights Management (US) LLC",
+          "name": "Crutch",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:0uNxQ3GfVggbTMlmZtPwQy"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02491855ac12f0ea556cdb46c4",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851491855ac12f0ea556cdb46c4",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273491855ac12f0ea556cdb46c4",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 13,
+           "month": 4,
+           "precision": "DAY",
+           "year": 2018
+          },
+          "id": "1If8METpGIzxbfJqyjYzNf",
+          "label": "Interscope Records",
+          "name": "Nadie Te Va A Amar Como Yo",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:1If8METpGIzxbfJqyjYzNf"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e024602ebc547e25f5a89d72270",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048514602ebc547e25f5a89d72270",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2734602ebc547e25f5a89d72270",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 6,
+           "month": 4,
+           "precision": "DAY",
+           "year": 2018
+          },
+          "id": "5Dw1GPGxKN6LfNoiFj3LJY",
+          "label": "Band of Horses",
+          "name": "No One's Gonna Love You (Stockholm Version)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:5Dw1GPGxKN6LfNoiFj3LJY"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e02504f08c916f17d2cc1efcde6",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d00004851504f08c916f17d2cc1efcde6",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b273504f08c916f17d2cc1efcde6",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 6,
+           "month": 4,
+           "precision": "DAY",
+           "year": 2018
+          },
+          "id": "2TcUXol1xti07nGrjoxyUG",
+          "label": "Band of Horses",
+          "name": "Into My Arms",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:2TcUXol1xti07nGrjoxyUG"
+         }
+        ]
+       }
+      },
+      {
+       "releases": {
+        "items": [
+         {
+          "coverArt": {
+           "sources": [
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67616d00001e021b808ce1bdd346f162f36527",
+             "width": 300
+            },
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab67616d000048511b808ce1bdd346f162f36527",
+             "width": 64
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab67616d0000b2731b808ce1bdd346f162f36527",
+             "width": 640
+            }
+           ]
+          },
+          "date": {
+           "day": 21,
+           "month": 9,
+           "precision": "DAY",
+           "year": 2015
+          },
+          "id": "10jga1VoTjgvOiyldGibpW",
+          "label": "Sub Pop Records",
+          "name": "The Funeral (Excision Remix)",
+          "playability": {
+           "playable": true,
+           "reason": "PLAYABLE"
+          },
+          "tracks": {
+           "totalCount": 1
+          },
+          "type": "SINGLE",
+          "uri": "spotify:album:10jga1VoTjgvOiyldGibpW"
+         }
+        ]
+       }
+      }
+     ],
+     "totalCount": 18
+    },
+    "topTracks": {
+     "items": [
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e"
+           }
+          ]
+         },
+         "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 322173
+        },
+        "id": "5lRzWDEe7UuedU2QPsFg0K",
+        "name": "The Funeral",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "498948104",
+        "uri": "spotify:track:5lRzWDEe7UuedU2QPsFg0K"
+       },
+       "uid": "9c2dbd0687a86efd54d8"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326"
+           }
+          ]
+         },
+         "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 217333
+        },
+        "id": "2IvNxLl01CTAfCOA103Tgx",
+        "name": "No One's Gonna Love You",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "139349303",
+        "uri": "spotify:track:2IvNxLl01CTAfCOA103Tgx"
+       },
+       "uid": "088aab106450c01863d0"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e"
+           }
+          ]
+         },
+         "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 146306
+        },
+        "id": "766EIreId79ZFBkiDO1Ial",
+        "name": "Our Swords",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "39996997",
+        "uri": "spotify:track:766EIreId79ZFBkiDO1Ial"
+       },
+       "uid": "8720c7cec014ac7e0424"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326"
+           }
+          ]
+         },
+         "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 179666
+        },
+        "id": "7fgOmdonXZap1Kuz7hs3O1",
+        "name": "Is There A Ghost",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "56140594",
+        "uri": "spotify:track:7fgOmdonXZap1Kuz7hs3O1"
+       },
+       "uid": "3bede3f46b5b5810de51"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326"
+           }
+          ]
+         },
+         "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 268480
+        },
+        "id": "4DQ32rPL5URDxsm8RW1CfI",
+        "name": "Detlef Schrempf",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "23280391",
+        "uri": "spotify:track:4DQ32rPL5URDxsm8RW1CfI"
+       },
+       "uid": "020f712920524d751289"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e"
+           }
+          ]
+         },
+         "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 285386
+        },
+        "id": "6iYZuHW7IAUTvUpvRTVQZA",
+        "name": "The Great Salt Lake",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "25214334",
+        "uri": "spotify:track:6iYZuHW7IAUTvUpvRTVQZA"
+       },
+       "uid": "1e9b8ac18578787fdb0e"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e02177de49b11e58ce1ec46fbf9"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d00004851177de49b11e58ce1ec46fbf9"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b273177de49b11e58ce1ec46fbf9"
+           }
+          ]
+         },
+         "uri": "spotify:album:6oDxFhDxCrSxiPgy6Xlact"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 260866
+        },
+        "id": "2NFEpYfse5ycWOj80d37jP",
+        "name": "Warning Signs",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "8789687",
+        "uri": "spotify:track:2NFEpYfse5ycWOj80d37jP"
+       },
+       "uid": "2608aa6b12ea34c31b12"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326"
+           }
+          ]
+         },
+         "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 187053
+        },
+        "id": "7kDhGzc1hgkQQyzpvBmKcX",
+        "name": "The General Specific",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "27013303",
+        "uri": "spotify:track:7kDhGzc1hgkQQyzpvBmKcX"
+       },
+       "uid": "309109c5afcc9c46836a"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e"
+           }
+          ]
+         },
+         "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 186653
+        },
+        "id": "74Ce6AExI71YEqAFz9UkMr",
+        "name": "I Go to the Barn Because I Like The",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "18035502",
+        "uri": "spotify:track:74Ce6AExI71YEqAFz9UkMr"
+       },
+       "uid": "4c4dd3f3485cfe591074"
+      },
+      {
+       "track": {
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "url": "https://i.scdn.co/image/ab67616d00001e02f1dbd3330ad2167278f71460"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d00004851f1dbd3330ad2167278f71460"
+           },
+           {
+            "url": "https://i.scdn.co/image/ab67616d0000b273f1dbd3330ad2167278f71460"
+           }
+          ]
+         },
+         "uri": "spotify:album:7aXRvfGlrAyi8ALrvQBWTR"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "discNumber": 1,
+        "duration": {
+         "totalMilliseconds": 307760
+        },
+        "id": "5t6CC8sf3ffzDozMcboqBx",
+        "name": "The Funeral - Live Acoustic",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "playcount": "26239408",
+        "uri": "spotify:track:5t6CC8sf3ffzDozMcboqBx"
+       },
+       "uid": "27be41600cb1d1a3e4f4"
+      }
+     ]
+    }
+   },
+   "id": "0OdUWJ0sBjDrqHygGUXeCF",
+   "preRelease": null,
+   "profile": {
+    "name": "Band of Horses",
+    "pinnedItem": null,
+    "playlistsV2": {
+     "items": [
+      {
+       "data": {
+        "__typename": "Playlist",
+        "images": {
+         "items": [
+          {
+           "sources": [
+            {
+             "height": null,
+             "url": "https://image-cdn-fa.spotifycdn.com/image/ab67706c0000da8442d956375240cbaf6a7dd752",
+             "width": null
+            }
+           ]
+          }
+         ]
+        },
+        "name": "Georgia Vol. 1",
+        "ownerV2": {
+         "data": {
+          "__typename": "User",
+          "name": "Band Of Horses"
+         }
+        },
+        "uri": "spotify:playlist:72phBRn2MDOtyPyVcXjWbR"
+       }
+      },
+      {
+       "data": {
+        "__typename": "Playlist",
+        "images": {
+         "items": [
+          {
+           "sources": [
+            {
+             "height": null,
+             "url": "https://image-cdn-fa.spotifycdn.com/image/ab67706c0000da842ade98a8efa3edcf208d15ce",
+             "width": null
+            }
+           ]
+          }
+         ]
+        },
+        "name": "The Complete Band Of Horses Collection",
+        "ownerV2": {
+         "data": {
+          "__typename": "User",
+          "name": "Band Of Horses"
+         }
+        },
+        "uri": "spotify:playlist:25TDfvXdb2563beWXPAScA"
+       }
+      }
+     ],
+     "totalCount": 2
+    }
+   },
+   "saved": false,
+   "stats": {
+    "followers": 1102106,
+    "monthlyListeners": 3579621,
+    "worldRank": 0
+   },
+   "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF",
+   "visuals": {
+    "avatarImage": {
+     "sources": [
+      {
+       "height": 640,
+       "url": "https://i.scdn.co/image/ab6761610000e5eb2cb57b092374b2f975ee9adc",
+       "width": 640
+      },
+      {
+       "height": 160,
+       "url": "https://i.scdn.co/image/ab6761610000f1782cb57b092374b2f975ee9adc",
+       "width": 160
+      },
+      {
+       "height": 320,
+       "url": "https://i.scdn.co/image/ab676161000051742cb57b092374b2f975ee9adc",
+       "width": 320
+      }
+     ]
+    }
+   }
+  }
+ }
+}

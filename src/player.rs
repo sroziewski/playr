@@ -216,7 +216,7 @@ impl Shared {
         self.cookies.lock().unwrap().as_ref().map(|(p, _)| p.clone())
     }
 
-    fn cookie_jar(&self) -> Option<Arc<CookieJar>> {
+    pub fn cookie_jar(&self) -> Option<Arc<CookieJar>> {
         self.cookies.lock().unwrap().as_ref().map(|(_, j)| j.clone())
     }
 

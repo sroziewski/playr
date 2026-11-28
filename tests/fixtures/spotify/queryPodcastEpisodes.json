@@ -1,0 +1,289 @@
+{
+ "data": {
+  "podcastUnionV2": {
+   "__typename": "Podcast",
+   "episodesV2": {
+    "__typename": "ContextEpisodePage",
+    "items": [
+     {
+      "entity": {
+       "_uri": "spotify:episode:5occfu31yAPibi0GNjQBNT",
+       "data": {
+        "__typename": "Episode",
+        "contentRating": {
+         "label": "EXPLICIT"
+        },
+        "contents": [],
+        "coverArt": {
+         "sources": [
+          {
+           "height": 64,
+           "url": "https://i.scdn.co/image/ab6765630000f68de606616f9cbb2f67d159b93c",
+           "width": 64
+          },
+          {
+           "height": 300,
+           "url": "https://i.scdn.co/image/ab67656300005f1fe606616f9cbb2f67d159b93c",
+           "width": 300
+          },
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6765630000ba8ae606616f9cbb2f67d159b93c",
+           "width": 640
+          }
+         ]
+        },
+        "creator": null,
+        "duration": {
+         "totalMilliseconds": 10379774
+        },
+        "id": "5occfu31yAPibi0GNjQBNT",
+        "mediaTypes": [
+         "AUDIO",
+         "VIDEO"
+        ],
+        "name": "#2588 - Deric Poston & Ehsan Ahmad",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE",
+         "unplayabilityReasons": []
+        },
+        "podcastV2": {
+         "data": {
+          "__typename": "Podcast",
+          "coverArt": {
+           "sources": [
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+             "width": 64
+            },
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+             "width": 300
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+             "width": 640
+            }
+           ]
+          },
+          "name": "The Joe Rogan Experience",
+          "showTypes": [
+           "SHOW_TYPE_EXCLUSIVE"
+          ],
+          "trailerV2": null,
+          "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+         }
+        },
+        "releaseDate": {
+         "isoString": "2026-11-27T18:00:00Z",
+         "precision": "MINUTE"
+        },
+        "restrictions": {
+         "paywallContent": false
+        },
+        "segments": null,
+        "transcripts": {
+         "items": []
+        },
+        "type": "PODCAST_EPISODE",
+        "uri": "spotify:episode:5occfu31yAPibi0GNjQBNT"
+       }
+      },
+      "uid": "f21e088ec2383cf2be99"
+     },
+     {
+      "entity": {
+       "_uri": "spotify:episode:4IlvSDUr1sckRqj6o31gt6",
+       "data": {
+        "__typename": "Episode",
+        "contentRating": {
+         "label": "EXPLICIT"
+        },
+        "contents": [],
+        "coverArt": {
+         "sources": [
+          {
+           "height": 64,
+           "url": "https://i.scdn.co/image/ab6765630000f68d069c8a80bf3ba27af19c196f",
+           "width": 64
+          },
+          {
+           "height": 300,
+           "url": "https://i.scdn.co/image/ab67656300005f1f069c8a80bf3ba27af19c196f",
+           "width": 300
+          },
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6765630000ba8a069c8a80bf3ba27af19c196f",
+           "width": 640
+          }
+         ]
+        },
+        "creator": null,
+        "duration": {
+         "totalMilliseconds": 7833065
+        },
+        "id": "4IlvSDUr1sckRqj6o31gt6",
+        "mediaTypes": [
+         "AUDIO",
+         "VIDEO"
+        ],
+        "name": "#2587 - Anthony Kim",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE",
+         "unplayabilityReasons": []
+        },
+        "podcastV2": {
+         "data": {
+          "__typename": "Podcast",
+          "coverArt": {
+           "sources": [
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+             "width": 64
+            },
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+             "width": 300
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+             "width": 640
+            }
+           ]
+          },
+          "name": "The Joe Rogan Experience",
+          "showTypes": [
+           "SHOW_TYPE_EXCLUSIVE"
+          ],
+          "trailerV2": null,
+          "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+         }
+        },
+        "releaseDate": {
+         "isoString": "2026-11-26T18:00:00Z",
+         "precision": "MINUTE"
+        },
+        "restrictions": {
+         "paywallContent": false
+        },
+        "segments": null,
+        "transcripts": {
+         "items": []
+        },
+        "type": "PODCAST_EPISODE",
+        "uri": "spotify:episode:4IlvSDUr1sckRqj6o31gt6"
+       }
+      },
+      "uid": "133ae77d31921d8da189"
+     },
+     {
+      "entity": {
+       "_uri": "spotify:episode:1qp98JhxYmyQCXDZPuiOOu",
+       "data": {
+        "__typename": "Episode",
+        "contentRating": {
+         "label": "EXPLICIT"
+        },
+        "contents": [],
+        "coverArt": {
+         "sources": [
+          {
+           "height": 64,
+           "url": "https://i.scdn.co/image/ab6765630000f68d0fa3e0139b3b5e3634949ca6",
+           "width": 64
+          },
+          {
+           "height": 300,
+           "url": "https://i.scdn.co/image/ab67656300005f1f0fa3e0139b3b5e3634949ca6",
+           "width": 300
+          },
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6765630000ba8a0fa3e0139b3b5e3634949ca6",
+           "width": 640
+          }
+         ]
+        },
+        "creator": null,
+        "duration": {
+         "totalMilliseconds": 9054612
+        },
+        "id": "1qp98JhxYmyQCXDZPuiOOu",
+        "mediaTypes": [
+         "AUDIO",
+         "VIDEO"
+        ],
+        "name": "#2586 - Jocko Willink",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE",
+         "unplayabilityReasons": []
+        },
+        "podcastV2": {
+         "data": {
+          "__typename": "Podcast",
+          "coverArt": {
+           "sources": [
+            {
+             "height": 64,
+             "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+             "width": 64
+            },
+            {
+             "height": 300,
+             "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+             "width": 300
+            },
+            {
+             "height": 640,
+             "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+             "width": 640
+            }
+           ]
+          },
+          "name": "The Joe Rogan Experience",
+          "showTypes": [
+           "SHOW_TYPE_EXCLUSIVE"
+          ],
+          "trailerV2": null,
+          "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+         }
+        },
+        "releaseDate": {
+         "isoString": "2026-11-25T18:00:00Z",
+         "precision": "MINUTE"
+        },
+        "restrictions": {
+         "paywallContent": false
+        },
+        "segments": null,
+        "transcripts": {
+         "items": []
+        },
+        "type": "PODCAST_EPISODE",
+        "uri": "spotify:episode:1qp98JhxYmyQCXDZPuiOOu"
+       }
+      },
+      "uid": "131e588e76ff1fedce71"
+     }
+    ],
+    "pagingInfo": {
+     "nextOffset": 3
+    },
+    "totalCount": 2790
+   },
+   "id": "4rOoJ6Egrf8K2IrywzwOMk",
+   "name": "The Joe Rogan Experience",
+   "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+  }
+ }
+}

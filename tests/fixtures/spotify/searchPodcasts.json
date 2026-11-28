@@ -1,0 +1,143 @@
+{
+ "data": {
+  "searchV2": {
+   "podcasts": {
+    "items": [
+     {
+      "__typename": "PodcastResponseWrapper",
+      "data": {
+       "__typename": "Podcast",
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+          "width": 640
+         }
+        ]
+       },
+       "mediaType": "MIXED",
+       "name": "The Joe Rogan Experience",
+       "publisher": {
+        "name": "Joe Rogan"
+       },
+       "topics": {
+        "items": [
+         {
+          "__typename": "PodcastTopic",
+          "title": "Comedy",
+          "uri": "spotify:genre:0JQ5DAqbMKFNr6gDrHHVKL"
+         }
+        ]
+       },
+       "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+      }
+     },
+     {
+      "__typename": "PodcastResponseWrapper",
+      "data": {
+       "__typename": "Podcast",
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d563ebb538d297875b10114b7",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f563ebb538d297875b10114b7",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a563ebb538d297875b10114b7",
+          "width": 640
+         }
+        ]
+       },
+       "mediaType": "MIXED",
+       "name": "Lex Fridman Podcast",
+       "publisher": {
+        "name": "Lex Fridman"
+       },
+       "topics": {
+        "items": [
+         {
+          "__typename": "PodcastTopic",
+          "title": "Technology",
+          "uri": "spotify:genre:tech_interviews_podcasts"
+         }
+        ]
+       },
+       "uri": "spotify:show:2MAi0BvDc6GTFvKFPXnkCL"
+      }
+     },
+     {
+      "__typename": "PodcastResponseWrapper",
+      "data": {
+       "__typename": "Podcast",
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dd94d14c9783a25282b382057",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fd94d14c9783a25282b382057",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ad94d14c9783a25282b382057",
+          "width": 640
+         }
+        ]
+       },
+       "mediaType": "MIXED",
+       "name": "JRE Clips",
+       "publisher": {
+        "name": "Joe Rogan"
+       },
+       "topics": {
+        "items": [
+         {
+          "__typename": "PodcastTopic",
+          "title": "Comedy",
+          "uri": "spotify:genre:0JQ5DAqbMKFNr6gDrHHVKL"
+         }
+        ]
+       },
+       "uri": "spotify:show:1LMmQF9PH8LjYrktU0Oq5Y"
+      }
+     }
+    ],
+    "pagingInfo": {
+     "limit": 3,
+     "nextOffset": 3
+    },
+    "totalCount": 682
+   },
+   "query": "rogan"
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "3020b2a2-cd3b-0504-b8f9-8b9cda2d1bcd/ai6L"
+   }
+  }
+ }
+}

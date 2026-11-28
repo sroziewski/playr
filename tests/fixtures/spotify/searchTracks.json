@@ -1,0 +1,210 @@
+{
+ "data": {
+  "searchV2": {
+   "query": "band of horses",
+   "tracksV2": {
+    "items": [
+     {
+      "item": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e",
+            "width": 300
+           },
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e",
+            "width": 64
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e",
+            "width": 640
+           }
+          ]
+         },
+         "id": "7ik4rjxOnmwnAWWzjj5ni3",
+         "name": "Everything All The Time",
+         "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "duration": {
+         "totalMilliseconds": 322173
+        },
+        "id": "5lRzWDEe7UuedU2QPsFg0K",
+        "trackMediaType": "AUDIO",
+        "name": "The Funeral",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:5lRzWDEe7UuedU2QPsFg0K"
+       }
+      },
+      "matchedFields": []
+     },
+     {
+      "item": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67616d00001e027a863713ed21193f3cf07e45",
+            "width": 300
+           },
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67616d000048517a863713ed21193f3cf07e45",
+            "width": 64
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab67616d0000b2737a863713ed21193f3cf07e45",
+            "width": 640
+           }
+          ]
+         },
+         "id": "4T2TQZ3hlWAsCe9PXK3uM9",
+         "name": "Diplo Presents Thomas Wesley: Chapter 2 - Swamp Savant",
+         "uri": "spotify:album:4T2TQZ3hlWAsCe9PXK3uM9"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Diplo"
+           },
+           "uri": "spotify:artist:5fMUXHkw8R8eOP2RNVYEZX"
+          },
+          {
+           "profile": {
+            "name": "Jessie Murph"
+           },
+           "uri": "spotify:artist:2yLzlEFtIS0Q9UkyBZdQA7"
+          },
+          {
+           "profile": {
+            "name": "Polo G"
+           },
+           "uri": "spotify:artist:6AgTAQt8XS6jRWi4sX7w49"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "duration": {
+         "totalMilliseconds": 204325
+        },
+        "id": "60eA3QITW5G2D7Woc11uKc",
+        "trackMediaType": "AUDIO",
+        "name": "Heartbroken (feat. Jessie Murph & Polo G)",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:60eA3QITW5G2D7Woc11uKc"
+       }
+      },
+      "matchedFields": [
+       "LYRICS"
+      ]
+     },
+     {
+      "item": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67616d00001e0295e2fd1accb339fa14878190",
+            "width": 300
+           },
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67616d0000485195e2fd1accb339fa14878190",
+            "width": 64
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab67616d0000b27395e2fd1accb339fa14878190",
+            "width": 640
+           }
+          ]
+         },
+         "id": "7xYiTrbTL57QO0bb4hXIKo",
+         "name": "Lust For Life",
+         "uri": "spotify:album:7xYiTrbTL57QO0bb4hXIKo"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Lana Del Rey"
+           },
+           "uri": "spotify:artist:00FQb4jTyendYWaN8pK0wa"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "EXPLICIT"
+        },
+        "duration": {
+         "totalMilliseconds": 275616
+        },
+        "id": "0dssTLrqY79Klk6jx2RXCj",
+        "trackMediaType": "AUDIO",
+        "name": "When The World Was At War We Kept Dancing",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:0dssTLrqY79Klk6jx2RXCj"
+       }
+      },
+      "matchedFields": [
+       "LYRICS"
+      ]
+     }
+    ],
+    "pagingInfo": {
+     "limit": 3,
+     "nextOffset": 3
+    },
+    "totalCount": 5
+   }
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "171590da-8525-cb8c-651d-c0c36ccf05dd/c2VP"
+   }
+  }
+ }
+}

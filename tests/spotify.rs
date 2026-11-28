@@ -26,6 +26,11 @@ mod links {
             (format!("spotify:playlist:{ID}"), Kind::Playlist),
             (format!("spotify:album:{ID}"), Kind::Album),
             (format!("spotify:episode:{ID}"), Kind::Episode),
+            (format!("https://open.spotify.com/artist/{ID}"), Kind::Artist),
+            (format!("https://open.spotify.com/intl-fr/artist/{ID}?si=z9"), Kind::Artist),
+            (format!("https://open.spotify.com/embed/artist/{ID}"), Kind::Artist),
+            (format!("spotify:artist:{ID}"), Kind::Artist),
+            (format!("spotify:show:{ID}"), Kind::Show),
         ];
         let mut bad = Vec::new();
         for (url, kind) in &cases {
@@ -41,7 +46,9 @@ mod links {
             ("other host", format!("https://spotify.com/playlist/{ID}")),
             ("look-alike host", format!("https://open.spotify.com.evil.example/playlist/{ID}")),
             ("spotify as a path", format!("https://evil.example/open.spotify.com/playlist/{ID}")),
-            ("artist pages are not lists", format!("https://open.spotify.com/artist/{ID}")),
+            ("user pages are not lists", format!("https://open.spotify.com/user/{ID}")),
+            ("artist id of 21 characters", format!("https://open.spotify.com/artist/{}", &ID[..21])),
+            ("artist uri without an id", "spotify:artist:".to_string()),
             ("id of 21 characters", format!("https://open.spotify.com/playlist/{}", &ID[..21])),
             ("id of 23 characters", format!("https://open.spotify.com/playlist/{ID}x")),
             ("dash in the id", "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM-M".to_string()),

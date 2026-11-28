@@ -6,9 +6,8 @@
 //! few threads of their own and appear as they arrive. What is shown and waited for is kept in
 //! [`browse::Nav`]; this module only draws it and runs the threads.
 
-use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -16,9 +15,9 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Key, RichText, S
 
 use crate::browse::{self, Arrival, Back, Channel, Item, Listing, Nav, Query, Recent, Request};
 use crate::media::format_time;
+use crate::ui_thumbs::{Thumb, Thumbs};
 
 const THUMB: egui::Vec2 = egui::Vec2::new(176.0, 99.0);
-const THUMB_WORKERS: usize = 4;
 /// After the window closes on a pick, clicks on the stage under it are ignored this long, so
 /// the second click of a double click does not pause the video just started.
 const CLOSE_GUARD: Duration = Duration::from_millis(500);
@@ -30,23 +29,6 @@ struct Job {
     rx: Receiver<Result<Listing, String>>,
 }
 
-enum Thumb {
-    Loading,
-    Ready(egui::TextureHandle),
-    Failed,
-}
-
-/// Thumbnails waiting to be fetched and the workers fetching them, under one lock: a worker
-/// that finds the queue empty leaves in the same breath, so an id queued just then always has
-/// a worker coming for it.
-#[derive(Default)]
-struct ThumbQueue {
-    ids: VecDeque<String>,
-    workers: usize,
-}
-
-type Fetched = (String, Result<browse::Rgb, String>);
-
 pub struct Browser {
     pub open: bool,
     input: String,
@@ -54,10 +36,7 @@ pub struct Browser {
     nav: Nav,
     job: Option<Job>,
     recent: Recent,
-    thumbs: HashMap<String, Thumb>,
-    thumb_queue: Arc<Mutex<ThumbQueue>>,
-    thumb_tx: Sender<Fetched>,
-    thumb_rx: Receiver<Fetched>,
+    thumbs: Thumbs,
     focus_input: bool,
     scroll_top: bool,
     closed_at: Option<Instant>,
@@ -65,7 +44,6 @@ pub struct Browser {
 
 impl Default for Browser {
     fn default() -> Self {
-        let (thumb_tx, thumb_rx) = channel();
         Self {
             open: false,
             input: String::new(),
@@ -73,10 +51,7 @@ impl Default for Browser {
             nav: Nav::default(),
             job: None,
             recent: browse::recent_path().map(|p| Recent::load(&p)).unwrap_or_default(),
-            thumbs: HashMap::new(),
-            thumb_queue: Arc::new(Mutex::new(ThumbQueue::default())),
-            thumb_tx,
-            thumb_rx,
+            thumbs: Thumbs::new("yt-thumb", browse::fetch_thumbnail),
             focus_input: false,
             scroll_top: false,
             closed_at: None,
@@ -172,9 +147,7 @@ impl Browser {
 
     /// Drops the thumbnails (and queued fetches) of lists that can no longer be on screen.
     fn prune_thumbs(&mut self) {
-        let keep = self.nav.shown_ids();
-        self.thumbs.retain(|id, _| keep.contains(id));
-        self.thumb_queue.lock().unwrap().ids.retain(|id| keep.contains(id));
+        self.thumbs.retain(&self.nav.shown_ids());
     }
 
     fn remember(&mut self, channel: &Channel) {
@@ -191,67 +164,13 @@ impl Browser {
         }
     }
 
-    fn poll_thumbs(&mut self, ctx: &egui::Context) {
-        while let Ok((id, result)) = self.thumb_rx.try_recv() {
-            // A thumbnail of a list pruned meanwhile is not wanted any more.
-            if !self.thumbs.contains_key(&id) {
-                continue;
-            }
-            let thumb = match result {
-                Ok((w, h, rgb)) => {
-                    let image = egui::ColorImage::from_rgb([w, h], &rgb);
-                    Thumb::Ready(ctx.load_texture(format!("yt-thumb-{id}"), image, egui::TextureOptions::LINEAR))
-                }
-                Err(_) => Thumb::Failed,
-            };
-            self.thumbs.insert(id, thumb);
-        }
-    }
-
-    fn want_thumb(&mut self, ctx: &egui::Context, id: &str) {
-        if self.thumbs.contains_key(id) {
-            return;
-        }
-        self.thumbs.insert(id.to_string(), Thumb::Loading);
-        {
-            let mut queue = self.thumb_queue.lock().unwrap();
-            queue.ids.push_back(id.to_string());
-            if queue.workers >= THUMB_WORKERS {
-                return;
-            }
-            queue.workers += 1;
-        }
-        let (queue, tx, repaint) = (self.thumb_queue.clone(), self.thumb_tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            loop {
-                let next = {
-                    let mut q = queue.lock().unwrap();
-                    let next = q.ids.pop_front();
-                    if next.is_none() {
-                        q.workers -= 1;
-                    }
-                    next
-                };
-                let Some(id) = next else { return };
-                // A decoder panic on a damaged picture must not take the worker's place with it.
-                let result = std::panic::catch_unwind(|| browse::fetch_thumbnail(&browse::thumbnail_url(&id)))
-                    .unwrap_or_else(|_| Err("unreadable picture".into()));
-                if tx.send((id, result)).is_err() {
-                    queue.lock().unwrap().workers -= 1;
-                    return;
-                }
-                repaint.request_repaint();
-            }
-        });
-    }
-
     /// Draws the window. Returns the address of the video picked to play.
     pub fn show(&mut self, ctx: &egui::Context, playing_id: Option<&str>) -> Option<String> {
         if !self.open {
             return None;
         }
         self.poll();
-        self.poll_thumbs(ctx);
+        self.thumbs.poll(ctx);
         let mut picked = None;
         let mut open = true;
         let size = ctx.content_rect().size();
@@ -320,7 +239,7 @@ impl Browser {
         }
         let ids: Vec<String> = view.listing.items.iter().map(|i| i.id.clone()).collect();
         for id in &ids {
-            self.want_thumb(&ctx, id);
+            self.thumbs.want(&ctx, id, &browse::thumbnail_url(id));
         }
         let Some(view) = &self.nav.view else { return None };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);

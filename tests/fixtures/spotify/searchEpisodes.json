@@ -1,0 +1,4743 @@
+{
+ "data": {
+  "searchV2": {
+   "episodes": {
+    "items": [
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d04d7bf05a216adfba1b32a34",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f04d7bf05a216adfba1b32a34",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a04d7bf05a216adfba1b32a34",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9719871
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2584 - Mike Baker",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-20T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:54AhCUVHXD9ShHB9K4ouLb",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be3120c138087ddcf05673497b"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016923120c138087ddcf05673497b"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d53e4c6ff0fe5d0f1863872de",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f53e4c6ff0fe5d0f1863872de",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a53e4c6ff0fe5d0f1863872de",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 13288169
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2581 - Protect Our Parks 18",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-13T18:30:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:7Hf1JDw7XuetyEqlrIQLaG",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be76c167361bad35ce890415f8"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab0000169276c167361bad35ce890415f8"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68de11d42c6c9266bce1b11906d",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fe11d42c6c9266bce1b11906d",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ae11d42c6c9266bce1b11906d",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9849812
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2583 - Bob Gymlan",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-19T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0GIYIeKxioVcuEk9aor6ph",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be55674192b235fa24403ff8dc"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab0000169255674192b235fa24403ff8dc"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d0fa3e0139b3b5e3634949ca6",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f0fa3e0139b3b5e3634949ca6",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a0fa3e0139b3b5e3634949ca6",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9054612
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2586 - Jocko Willink",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-25T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:1qp98JhxYmyQCXDZPuiOOu",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be7d744a18c8f87aaa7b16401a"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016927d744a18c8f87aaa7b16401a"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68de606616f9cbb2f67d159b93c",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fe606616f9cbb2f67d159b93c",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ae606616f9cbb2f67d159b93c",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10379774
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2588 - Deric Poston & Ehsan Ahmad",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-27T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:5occfu31yAPibi0GNjQBNT",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bef1901b94fd2a12dc222ad177"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692f1901b94fd2a12dc222ad177"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dbd12b418eb9cfc6775dad347",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fbd12b418eb9cfc6775dad347",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8abd12b418eb9cfc6775dad347",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10121172
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2585 - Sam Tripoli & Eddie Bravo",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-24T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:5CI7dWMxgkJgvX6cGAs1EA",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015bef5ff69e0069160bdb8f47d22"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab00001692f5ff69e0069160bdb8f47d22"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d6ef08aa28208672894d17d72",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f6ef08aa28208672894d17d72",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a6ef08aa28208672894d17d72",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10542591
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "JRE MMA Show #188 with Paddy Pimblett",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-11T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0R6JJpgimzFfiGkdeFgimD",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015beb86fd8b5fb200804d2a140c0"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab00001692b86fd8b5fb200804d2a140c0"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d411b14849b6459867fb8b1ca",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f411b14849b6459867fb8b1ca",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a411b14849b6459867fb8b1ca",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 8311102
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2578 - Calley Means",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-06T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:4u6vthbPvMXcSwR95gYvY4",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be48c06e037b5707675039ce48"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab0000169248c06e037b5707675039ce48"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dddf8066cfd021cbfa6239285",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fddf8066cfd021cbfa6239285",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8addf8066cfd021cbfa6239285",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10235028
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2571 - Jimmy Carr",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-28T19:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0jZjDghybB9p3QnZVXIhgq",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be554ffdedf384fe588b895abe"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab00001692554ffdedf384fe588b895abe"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d341090846631d94979dc1496",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f341090846631d94979dc1496",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a341090846631d94979dc1496",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 8469652
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2580 - Kenneth Lacovara",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-12T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:7cLSbpMzGrWUhMaMIWktos",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be567660d53b8fe6a97c784dc6"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692567660d53b8fe6a97c784dc6"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d069c8a80bf3ba27af19c196f",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f069c8a80bf3ba27af19c196f",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a069c8a80bf3ba27af19c196f",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 7833065
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2587 - Anthony Kim",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-26T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:4IlvSDUr1sckRqj6o31gt6",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015bef444a29019cfea419565698f"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab00001692f444a29019cfea419565698f"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d7467a2251d60c69b8843560e",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f7467a2251d60c69b8843560e",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a7467a2251d60c69b8843560e",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 11905535
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2404 - Elon Musk",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2025-10-31T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:6vBr2kDnmrUu17xdiRVbXR",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be3a70ac7dafb800a27cc4194d"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016923a70ac7dafb800a27cc4194d"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d496b9e6859b8d24da5bd9693",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f496b9e6859b8d24da5bd9693",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a496b9e6859b8d24da5bd9693",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9368468
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2576 - Dr. Peter McCullough",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-04T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:4JYBcoAIN5LvXyf9sgqGHM",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bed354f77e505429eb8b79d00c"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692d354f77e505429eb8b79d00c"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d25471214721dac698f4871cf",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f25471214721dac698f4871cf",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a25471214721dac698f4871cf",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 8198996
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2577 - Gregory Forth",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-05T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:2en2xJFq6PzeSFWqWitPqI",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bef5b1c5d0dbe719a1b4f97430"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692f5b1c5d0dbe719a1b4f97430"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68da00b583dd65ecf56393e28a1",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fa00b583dd65ecf56393e28a1",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8aa00b583dd65ecf56393e28a1",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9494953
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2574 - Francis Foster & Konstantin Kisin",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-31T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:3Lz9d1PXPIJA7yisUsrF6p",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be86aae90d6168531ef2982475"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab0000169286aae90d6168531ef2982475"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dd962dbdd6179afea8dabaf06",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fd962dbdd6179afea8dabaf06",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ad962dbdd6179afea8dabaf06",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 8562623
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "JRE MMA Show #189 with Tommy McMililen",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-17T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:4ldQAKL64FmdyR7WqoVqXI",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be89cd736febf93e53fbe47277"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab0000169289cd736febf93e53fbe47277"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d2766dae17b7be237f6a73bca",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f2766dae17b7be237f6a73bca",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a2766dae17b7be237f6a73bca",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9634153
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2582 - Greg Anderson",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-18T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0xarCHZuFIANUeQup5YtHz",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bede7f5b786f640e2e630d5dcf"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692de7f5b786f640e2e630d5dcf"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d163473e27f5409888d22507e",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f163473e27f5409888d22507e",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a163473e27f5409888d22507e",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 7800169
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2579 - Gary Sinise",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-10T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:5RcvMxePCrbV7Uf6AKUJDa",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be5149bcdf60e5cde6cf00e7cd"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000016925149bcdf60e5cde6cf00e7cd"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d7f701b672ab38d85da58b81b",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f7f701b672ab38d85da58b81b",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a7f701b672ab38d85da58b81b",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9065150
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2392 - John Kiriakou",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2025-10-10T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:5SxOY0xVw8a2x6Ye0aWBQW",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be5818a179dfc6e91ca3a93dc6"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016925818a179dfc6e91ca3a93dc6"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68de3dfbd869a297cdc95fd1077",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fe3dfbd869a297cdc95fd1077",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ae3dfbd869a297cdc95fd1077",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9821140
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2570 - Mystery Boys",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-23T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:2rKMiQw2A58GL5ZHH8jfHo",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015beb1bc779505bae7d8f8daa997"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692b1bc779505bae7d8f8daa997"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68db8b176deed5eb3c23d4e860e",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fb8b176deed5eb3c23d4e860e",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ab8b176deed5eb3c23d4e860e",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9025791
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2560 - David Grusch",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-09-30T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0p7hBnYGZwXIxHEVPfHM0B",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bee8489f73bfe40a393d85824a"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692e8489f73bfe40a393d85824a"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d4bf8adce5873eeb6a05e7101",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f4bf8adce5873eeb6a05e7101",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a4bf8adce5873eeb6a05e7101",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10123391
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2563 - Dan Richards",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-08T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0ZLhKjfvOYlosTelLqBaqZ",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be23e470e23a23dfe4e960fce4"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab0000169223e470e23a23dfe4e960fce4"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d11c7c3e1f347d56a883f02f9",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f11c7c3e1f347d56a883f02f9",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a11c7c3e1f347d56a883f02f9",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 8657854
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2567 - Mariana van Zeller",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-16T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:24C6qd4r0IKDGkytUzYUnM",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be5ee477acba1cc06e8dbec44d"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016925ee477acba1cc06e8dbec44d"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68df73614d0e7c090b2c8d50ccc",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1ff73614d0e7c090b2c8d50ccc",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8af73614d0e7c090b2c8d50ccc",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9779540
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2575 - Sam Tallent",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-03T18:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0YblYoLKn5jkemylD92hei",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be4379b6102f0ffd84e8e37015"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000016924379b6102f0ffd84e8e37015"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68db2d96c5da5a1ec381c8b630f",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fb2d96c5da5a1ec381c8b630f",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ab2d96c5da5a1ec381c8b630f",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9738025
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2573 - Legion of Skanks",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-30T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:4bu54htR8bHlgGDuwDW085",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be7f1bbb2e4b3f14c7fb15b766"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016927f1bbb2e4b3f14c7fb15b766"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dd40f35ae857e5199f5eb3b7e",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fd40f35ae857e5199f5eb3b7e",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ad40f35ae857e5199f5eb3b7e",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10022591
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2569 - Bill Thompson",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-21T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:7bue1dmNf1koYpHM5Wzh5M",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be86be5753f39f968c76705ea4"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab0000169286be5753f39f968c76705ea4"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d131c2f9743eab637ff0a381e",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f131c2f9743eab637ff0a381e",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a131c2f9743eab637ff0a381e",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10724777
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2572 - Colum Tyrrell",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-29T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:16E8oK7YNhSlyMPlxyP1D1",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bee3f0700bd9aece20ce4ee672"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692e3f0700bd9aece20ce4ee672"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68da233a74360db2864b66acf79",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fa233a74360db2864b66acf79",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8aa233a74360db2864b66acf79",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9598932
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2553 - Andrew Huberman",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-09-14T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:6focuJsy3oyQiiD3Hkpit8",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be6305960484cede6af41c200d"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016926305960484cede6af41c200d"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68df5062ebd7f666ab8139aadd6",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1ff5062ebd7f666ab8139aadd6",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8af5062ebd7f666ab8139aadd6",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10135060
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "JRE MMA Show #187 with Robert Whittaker",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-22T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:4VkQ1aL4FBrNOHPcSBNGf7",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be4025a19fb64c3f5082687d86"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016924025a19fb64c3f5082687d86"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d7c6be13dabf8a8287483cc19",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f7c6be13dabf8a8287483cc19",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a7c6be13dabf8a8287483cc19",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9656980
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2478 - Theo Von",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-04-02T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:1cCm4NUtQsE8TL7rDDohCl",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015beec1fd6f796c27f2ceba19cef"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692ec1fd6f796c27f2ceba19cef"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68de81bc8c9ef792e5fe37f1f44",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fe81bc8c9ef792e5fe37f1f44",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ae81bc8c9ef792e5fe37f1f44",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 7338068
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2564 - Chuck Lorre",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-13T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:55Ais0ChR6gm5Swxt7yf2d",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bea78ccdaf48dd244be33c466c"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692a78ccdaf48dd244be33c466c"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dae7eda3fb0261372fba3e18c",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fae7eda3fb0261372fba3e18c",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8aae7eda3fb0261372fba3e18c",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 10123050
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "#2527 - MrBeast",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dec18968da7ced643abdd582c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fec18968da7ced643abdd582c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aec18968da7ced643abdd582c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Joe Rogan Experience",
+         "publisher": {
+          "name": "Joe Rogan"
+         },
+         "uri": "spotify:show:4rOoJ6Egrf8K2IrywzwOMk"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-07-16T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:25xKO33R8MuWDHon82THE0",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be5a2498f3d761d4dae14c8927"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000016925a2498f3d761d4dae14c8927"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68de6315d4ce19ce3e523733507",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fe6315d4ce19ce3e523733507",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ae6315d4ce19ce3e523733507",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 1554575
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Joe Rogan Panics as Eddie Bravo Goes Full Redact",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68de6315d4ce19ce3e523733507",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fe6315d4ce19ce3e523733507",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8ae6315d4ce19ce3e523733507",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Apologia Comedia",
+         "publisher": {
+          "name": "Apologia Comedia"
+         },
+         "uri": "spotify:show:033o3RPlj6S59qPMkQNHw4"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-27T00:12:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:3Bg2EHCRDBPUxHxrtb5bXe",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015beaca9d9affd7147a9549195da"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692aca9d9affd7147a9549195da"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d199ab8940f753c0e53093294",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f199ab8940f753c0e53093294",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a199ab8940f753c0e53093294",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 6615104
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "“Don’t Cry for 49 Days.” The Last Words of Shaolin Master Shi Heng Yi’s Father",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d190404ba0dac92149b50ce00",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f190404ba0dac92149b50ce00",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a190404ba0dac92149b50ce00",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Cyprian Majcher",
+         "publisher": {
+          "name": "Cyprian Majcher"
+         },
+         "uri": "spotify:show:1zshmCswPYrIxlPa3ppR2n"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-16T09:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:3YW8pFsYdWlGChuAhVuoNp",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bee749100168bf4721b627143c"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692e749100168bf4721b627143c"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dca2cfae81a7939c3225dd44a",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fca2cfae81a7939c3225dd44a",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8aca2cfae81a7939c3225dd44a",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 6808531
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Rafał Pacześ - Zoba Co jes",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d6109cf7709b1bc5f6cac3864",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f6109cf7709b1bc5f6cac3864",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a6109cf7709b1bc5f6cac3864",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "AUDIO",
+         "name": "Rafał Pacześ",
+         "publisher": {
+          "name": "Rafał Pacześ "
+         },
+         "uri": "spotify:show:1gB3I0vyMGdXea246rg9xl"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2024-03-20T14:52:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:6jnotyB2Y7YV7zaFSoDrks",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d81ae5aa99156030545e46598",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f81ae5aa99156030545e46598",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a81ae5aa99156030545e46598",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 7344106
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Zaorski? Farmazon, a Korwin to agent Tuska i Kaczyńskiego | Phil Konieczny w podkaście Żurnalisty",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d81ae5aa99156030545e46598",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f81ae5aa99156030545e46598",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a81ae5aa99156030545e46598",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Żurnalista - Rozmowy bez kompromisów",
+         "publisher": {
+          "name": "zurnalistapl"
+         },
+         "uri": "spotify:show:2IaURnE3IsOifmReYREgho"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-09-14T16:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:7i79t38omQzegDQCMryhXd",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be40c618fee0344c2026f418b4"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab0000169240c618fee0344c2026f418b4"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dcea4c1e60bae0935471f297f",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fcea4c1e60bae0935471f297f",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8acea4c1e60bae0935471f297f",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 5712042
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Czy Polska skończy jak Grecja? „Merkel i von der Leyen zrujnowały Europę” - Roman Rogowiecki",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d190404ba0dac92149b50ce00",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f190404ba0dac92149b50ce00",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a190404ba0dac92149b50ce00",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Cyprian Majcher",
+         "publisher": {
+          "name": "Cyprian Majcher"
+         },
+         "uri": "spotify:show:1zshmCswPYrIxlPa3ppR2n"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-25T18:43:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:63afBmU1wTCD7U7GalqZJQ",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be5ab6984fabacc9b4737c832a"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016925ab6984fabacc9b4737c832a"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d81ae5aa99156030545e46598",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f81ae5aa99156030545e46598",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a81ae5aa99156030545e46598",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 7917376
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Pasha, Pudzianowski, Mamed, Szpilka, Arek Wrzosek i przepłaceni zawodnicy | Wojsław Rysiewski",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d81ae5aa99156030545e46598",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f81ae5aa99156030545e46598",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a81ae5aa99156030545e46598",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Żurnalista - Rozmowy bez kompromisów",
+         "publisher": {
+          "name": "zurnalistapl"
+         },
+         "uri": "spotify:show:2IaURnE3IsOifmReYREgho"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-01T16:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:59qcCN9FGsJCDFFr5OV47R",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be50a0553a802f8741e7666ce4"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab0000169250a0553a802f8741e7666ce4"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d211eebc5d69ab6741dc28376",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f211eebc5d69ab6741dc28376",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a211eebc5d69ab6741dc28376",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 3554812
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "POLSKI CHIRURG ZABIŁ PRAWNIKA W USA? | SPRAWA TOMASZA KOSOWSKIEGO | W TOKU #1",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d0701e4fcd3f5d241280dbc22",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f0701e4fcd3f5d241280dbc22",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a0701e4fcd3f5d241280dbc22",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Kryminalne Historie",
+         "publisher": {
+          "name": "Kryminalne Historie"
+         },
+         "uri": "spotify:show:4MP3dZZu5efb5qvPSXu89k"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-09-30T17:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:2veErDCKgPAJrZSrVOq5pR",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d853c7e01a6fdb9f00a9a568d",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f853c7e01a6fdb9f00a9a568d",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a853c7e01a6fdb9f00a9a568d",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 2938672
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Joel Rifkin - Joel Rozpruwacz. ZŁO - Zbrodnia Łowca Ofiara",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68da9fb0e49973f0b29a66dd185",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fa9fb0e49973f0b29a66dd185",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8aa9fb0e49973f0b29a66dd185",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "AUDIO",
+         "name": "ZŁO - Zbrodnia Łowca Ofiara",
+         "publisher": {
+          "name": "Marta Kiermasz"
+         },
+         "uri": "spotify:show:5SBUuhckqDGc6gcHR6SJAA"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-18T15:44:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:5dwfqsSqK01Nu0fFJJeFRh",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d1657dbf097b897b0f3236f8b",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f1657dbf097b897b0f3236f8b",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a1657dbf097b897b0f3236f8b",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 3604970
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "\"CZY HITLER WIEDZIAŁ O UFO - TAJNE EKSPERYMENTY HITLERA I NAJWIĘKSZE ZAGADKI II WOJNY ŚWIATOWEJ!\"",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d1657dbf097b897b0f3236f8b",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f1657dbf097b897b0f3236f8b",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a1657dbf097b897b0f3236f8b",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Bez Tajemnic",
+         "publisher": {
+          "name": "Dymitr Błaszczyk"
+         },
+         "uri": "spotify:show:5C4ZbiBivc40U8A8PeaB35"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-16T06:30:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:5poZuyLVvAA218lw3jQJYl",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be7c4d580c059d1c7498bb5604"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016927c4d580c059d1c7498bb5604"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d6109cf7709b1bc5f6cac3864",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f6109cf7709b1bc5f6cac3864",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a6109cf7709b1bc5f6cac3864",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 4441745
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Rafał Pacześ - Zaczynam Rozumieć ",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d6109cf7709b1bc5f6cac3864",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f6109cf7709b1bc5f6cac3864",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a6109cf7709b1bc5f6cac3864",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "AUDIO",
+         "name": "Rafał Pacześ",
+         "publisher": {
+          "name": "Rafał Pacześ "
+         },
+         "uri": "spotify:show:1gB3I0vyMGdXea246rg9xl"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2024-03-20T12:54:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:3nKy65bU9t2IhsB5Leqquu",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d1bf6766ecd04125c62fb47ef",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f1bf6766ecd04125c62fb47ef",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a1bf6766ecd04125c62fb47ef",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 3210280
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Najważniejsze lekcje od Joe Dispenzy! Jak przestałem chorować.",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d59f4df379b8e7292f086cafa",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f59f4df379b8e7292f086cafa",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a59f4df379b8e7292f086cafa",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Jak Lepiej Żyć - Sprawdzone patenty na radosne życie",
+         "publisher": {
+          "name": "Gosia i Krzysiek Ratyńscy"
+         },
+         "uri": "spotify:show:5UD4rOu2iqH2F0eWTfLdq7"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-06-25T15:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:06f8uMNDYCHWJE68X3QceW",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68da3bfe8fe587787b097014807",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fa3bfe8fe587787b097014807",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8aa3bfe8fe587787b097014807",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 1529704
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Naukowa metoda dr Joe Dispenzy na zmianę życia na lepsze - przeprogramuj swój mózg | cz.1",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d59f4df379b8e7292f086cafa",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f59f4df379b8e7292f086cafa",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a59f4df379b8e7292f086cafa",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Jak Lepiej Żyć - Sprawdzone patenty na radosne życie",
+         "publisher": {
+          "name": "Gosia i Krzysiek Ratyńscy"
+         },
+         "uri": "spotify:show:5UD4rOu2iqH2F0eWTfLdq7"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2022-12-18T16:17:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:1S0QCsgPJfHlOpEEE9iJM9",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dc14f86221421c0eb04843a7c",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fc14f86221421c0eb04843a7c",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ac14f86221421c0eb04843a7c",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 1726400
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Dryfujące miejsce zbrodni. Tajemnica kutra Joe Cool | 345.",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d0e793ee0d2772fadac0f8438",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f0e793ee0d2772fadac0f8438",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a0e793ee0d2772fadac0f8438",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Kryminatorium",
+         "publisher": {
+          "name": "Marcin Myszka"
+         },
+         "uri": "spotify:show:4wEuac2C7cpuvy8HBjfvW7"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2024-11-25T06:42:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:06Lui4c2s4rcpZrWhqCLvB",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be20f9ed01c46b3195afa08ebd"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab0000169220f9ed01c46b3195afa08ebd"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d717d2a6ae265abd5ecbf6f6a",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f717d2a6ae265abd5ecbf6f6a",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a717d2a6ae265abd5ecbf6f6a",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 4362729
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "PROF. MARCIN MAJEWSKI: BIBLIA BEZ CENZURY: SEKS, PRZEMOC, UFO I GIGANCI",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d717d2a6ae265abd5ecbf6f6a",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f717d2a6ae265abd5ecbf6f6a",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a717d2a6ae265abd5ecbf6f6a",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Fomo Podcast ",
+         "publisher": {
+          "name": "Arkadiusz Wołek"
+         },
+         "uri": "spotify:show:6Qs7RdfUuZn1uZFDgfnWBx"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-02T09:41:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:6utymvrYVakVIT2jRc5Y73",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d4dc9e93cd5e0c5b1746e4d33",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f4dc9e93cd5e0c5b1746e4d33",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a4dc9e93cd5e0c5b1746e4d33",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 7414526
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": " PRZEŚPISZ CAŁĄ NOC 😴 Joe Dispenza Zna LEK NA BEZSENNOŚĆ🌙 Głęboka Hipnoza NA SEN",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68db221f906492964056bceeaa0",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fb221f906492964056bceeaa0",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8ab221f906492964056bceeaa0",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Chodź na słówko",
+         "publisher": {
+          "name": "Grzegorz Borowski"
+         },
+         "uri": "spotify:show:1ku0PjLdNvgdwRSPkevOgd"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-25T15:59:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0f9zNdMT5oPNBTovZbP2R2",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d59192a03b272ebc33a76838c",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f59192a03b272ebc33a76838c",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a59192a03b272ebc33a76838c",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 5657600
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Od Świadków Jehowy do szamanizmu. Robert Rient o życiu po odejściu",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d59192a03b272ebc33a76838c",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f59192a03b272ebc33a76838c",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a59192a03b272ebc33a76838c",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "GOSIA OHME Podcast",
+         "publisher": {
+          "name": "Małgorzata Ohme"
+         },
+         "uri": "spotify:show:3IlQGlpvLpC7nkpOPZjvnc"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-18T17:45:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:67llWgs08iUPoh5CHVNltf",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015be4877eb147e9386ae61ab3260"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000016924877eb147e9386ae61ab3260"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d05a2f7ab76624b13b7fa9775",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f05a2f7ab76624b13b7fa9775",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a05a2f7ab76624b13b7fa9775",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 2075655
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Cejrowski o przejętym przez Tuska TK, Jakubie Wojewódzkim, milicji, Trumpie i latającym aucie Muska",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d05a2f7ab76624b13b7fa9775",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f05a2f7ab76624b13b7fa9775",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a05a2f7ab76624b13b7fa9775",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Wojciech Cejrowski",
+         "publisher": {
+          "name": "Wojciech Cejrowski"
+         },
+         "uri": "spotify:show:1U35hrbDzlCejmdVH2qXPu"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-22T19:35:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:1NcAtsQIodY9xQBXbRpP83",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be32eafd0408e2ff63632557e5"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab0000169232eafd0408e2ff63632557e5"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "EXPLICIT"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d7c5c74609c4165b2bffc1672",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f7c5c74609c4165b2bffc1672",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a7c5c74609c4165b2bffc1672",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 9926688
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Czy Tesla robiąca salto uratuje Francje? Bartek Podcast #9",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d7c5c74609c4165b2bffc1672",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f7c5c74609c4165b2bffc1672",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a7c5c74609c4165b2bffc1672",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "AUDIO",
+         "name": "Bartek Podcast",
+         "publisher": {
+          "name": "Bartosz Bartłomiej"
+         },
+         "uri": "spotify:show:7osoq8l3lNPYrQ62oRMSHw"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-10-23T11:27:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:0SAN7dv70C0HhbkJjTT13R",
+       "videoPreviewThumbnail": null
+      }
+     }
+    ],
+    "pagingInfo": {
+     "limit": 50,
+     "nextOffset": 50
+    },
+    "totalCount": 1000
+   },
+   "query": "joe rogan experience"
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "78a97e59-573c-1a22-4f79-69a9e5742f05/AJcE"
+   }
+  }
+ }
+}

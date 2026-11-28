@@ -1,0 +1,1053 @@
+{
+ "data": {
+  "searchV2": {
+   "albumsV2": {
+    "__typename": "AlbumOrPrereleasePage",
+    "items": [
+     {
+      "__typename": "AlbumResponseWrapper",
+      "data": {
+       "__typename": "Album",
+       "artists": {
+        "items": [
+         {
+          "profile": {
+           "name": "Band of Horses"
+          },
+          "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+         }
+        ]
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "year": 2006
+       },
+       "isAlbumPreRelease": false,
+       "name": "Everything All The Time",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "preReleaseEndDateTime": null,
+       "type": "ALBUM",
+       "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+      }
+     },
+     {
+      "__typename": "AlbumResponseWrapper",
+      "data": {
+       "__typename": "Album",
+       "artists": {
+        "items": [
+         {
+          "profile": {
+           "name": "Band of Horses"
+          },
+          "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+         }
+        ]
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "year": 2007
+       },
+       "isAlbumPreRelease": false,
+       "name": "Cease To Begin",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "preReleaseEndDateTime": null,
+       "type": "ALBUM",
+       "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+      }
+     },
+     {
+      "__typename": "AlbumResponseWrapper",
+      "data": {
+       "__typename": "Album",
+       "artists": {
+        "items": [
+         {
+          "profile": {
+           "name": "Band of Horses"
+          },
+          "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+         }
+        ]
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02177de49b11e58ce1ec46fbf9",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851177de49b11e58ce1ec46fbf9",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273177de49b11e58ce1ec46fbf9",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "year": 2022
+       },
+       "isAlbumPreRelease": false,
+       "name": "Things Are Great",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "preReleaseEndDateTime": null,
+       "type": "ALBUM",
+       "uri": "spotify:album:6oDxFhDxCrSxiPgy6Xlact"
+      }
+     }
+    ],
+    "totalCount": 3
+   },
+   "artists": {
+    "items": [
+     {
+      "__typename": "ArtistResponseWrapper",
+      "data": {
+       "__typename": "Artist",
+       "profile": {
+        "name": "Band of Horses"
+       },
+       "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF",
+       "visuals": {
+        "avatarImage": {
+         "sources": [
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6761610000e5eb2cb57b092374b2f975ee9adc",
+           "width": 640
+          },
+          {
+           "height": 160,
+           "url": "https://i.scdn.co/image/ab6761610000f1782cb57b092374b2f975ee9adc",
+           "width": 160
+          },
+          {
+           "height": 320,
+           "url": "https://i.scdn.co/image/ab676161000051742cb57b092374b2f975ee9adc",
+           "width": 320
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "__typename": "ArtistResponseWrapper",
+      "data": {
+       "__typename": "Artist",
+       "profile": {
+        "name": "Lord Huron"
+       },
+       "uri": "spotify:artist:6ltzsmQQbmdoHHbLZ4ZN25",
+       "visuals": {
+        "avatarImage": {
+         "sources": [
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6761610000e5eb0d4d3bb72e9375017fd94f71",
+           "width": 640
+          },
+          {
+           "height": 160,
+           "url": "https://i.scdn.co/image/ab6761610000f1780d4d3bb72e9375017fd94f71",
+           "width": 160
+          },
+          {
+           "height": 320,
+           "url": "https://i.scdn.co/image/ab676161000051740d4d3bb72e9375017fd94f71",
+           "width": 320
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "__typename": "ArtistResponseWrapper",
+      "data": {
+       "__typename": "Artist",
+       "profile": {
+        "name": "Band Of Skulls"
+       },
+       "uri": "spotify:artist:4ddt8PPvmWrI9mJQy1VrIG",
+       "visuals": {
+        "avatarImage": {
+         "sources": [
+          {
+           "height": 640,
+           "url": "https://i.scdn.co/image/ab6761610000e5ebcc5bb49beae0f79cfcfc02e4",
+           "width": 640
+          },
+          {
+           "height": 160,
+           "url": "https://i.scdn.co/image/ab6761610000f178cc5bb49beae0f79cfcfc02e4",
+           "width": 160
+          },
+          {
+           "height": 320,
+           "url": "https://i.scdn.co/image/ab67616100005174cc5bb49beae0f79cfcfc02e4",
+           "width": 320
+          }
+         ]
+        }
+       }
+      }
+     }
+    ],
+    "totalCount": 4
+   },
+   "episodes": {
+    "items": [
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d86b0fd6a319eeb1ef4073703",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f86b0fd6a319eeb1ef4073703",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a86b0fd6a319eeb1ef4073703",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 4094067
+       },
+       "mediaTypes": [
+        "AUDIO"
+       ],
+       "name": "Drifting Off: Live from the Brooklyn Opera House",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68d8855895b8a5744a085e18c02",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1f8855895b8a5744a085e18c02",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8a8855895b8a5744a085e18c02",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "AUDIO",
+         "name": "Drifting Off with Joe Pera: A Sleep Podcast",
+         "publisher": {
+          "name": "Joe Pera"
+         },
+         "uri": "spotify:show:56Vb1dQgGFEFJ9r937U3pg"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2025-04-22T15:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:7iywt4zwLy1U3Pllns65ls",
+       "videoPreviewThumbnail": null
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68ddbcc1864b75f7ee9e689472d",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fdbcc1864b75f7ee9e689472d",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8adbcc1864b75f7ee9e689472d",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 3811690
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Ep. 2513 - #Celebs4Hamas: The Scene Outside the UN",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68ddbcc1864b75f7ee9e689472d",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fdbcc1864b75f7ee9e689472d",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8adbcc1864b75f7ee9e689472d",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "The Ben Shapiro Show",
+         "publisher": {
+          "name": "The Daily Wire"
+         },
+         "uri": "spotify:show:1WErgoXiZwgctkHLzqU6nf"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-09-25T16:35:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:69lDjG3QslTlPrMQI1rxDi",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000015be8e4e7b49517d577ad14b7a5e"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-ak.spotifycdn.com/image/ab6772ab000016928e4e7b49517d577ad14b7a5e"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "__typename": "EpisodeResponseWrapper",
+      "data": {
+       "__typename": "Episode",
+       "contentRating": {
+        "label": "NONE"
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d54ae78cf97cd51244342f572",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f54ae78cf97cd51244342f572",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a54ae78cf97cd51244342f572",
+          "width": 640
+         }
+        ]
+       },
+       "duration": {
+        "totalMilliseconds": 3364480
+       },
+       "mediaTypes": [
+        "VIDEO",
+        "AUDIO"
+       ],
+       "name": "Szokująco dobre Call of Duty Modern Warfare 4",
+       "playability": {
+        "reason": "PLAYABLE"
+       },
+       "podcastV2": {
+        "__typename": "PodcastResponseWrapper",
+        "data": {
+         "__typename": "Podcast",
+         "coverArt": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab6765630000f68dde7d9d197d9ea13f04847b3a",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67656300005f1fde7d9d197d9ea13f04847b3a",
+            "width": 300
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab6765630000ba8ade7d9d197d9ea13f04847b3a",
+            "width": 640
+           }
+          ]
+         },
+         "mediaType": "MIXED",
+         "name": "Rock i Borys",
+         "publisher": {
+          "name": "Borys Niespielak, Remigiusz Maciaszek"
+         },
+         "uri": "spotify:show:3wMgSXoca4MTuEzBK76tud"
+        }
+       },
+       "releaseDate": {
+        "isoString": "2026-11-02T04:00:00Z",
+        "precision": "MINUTE"
+       },
+       "restrictions": {
+        "paywallContent": false
+       },
+       "uri": "spotify:episode:1W7rDJ045PCD3rnUMpMOA2",
+       "videoPreviewThumbnail": {
+        "__typename": "VideoThumbnailImage",
+        "imagePreview": {
+         "data": {
+          "__typename": "ImageV2",
+          "sources": [
+           {
+            "maxHeight": 360,
+            "maxWidth": 640,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab000015bebd67a4a78b3421daac16d844"
+           },
+           {
+            "maxHeight": 720,
+            "maxWidth": 1280,
+            "url": "https://image-cdn-fa.spotifycdn.com/image/ab6772ab00001692bd67a4a78b3421daac16d844"
+           }
+          ]
+         }
+        }
+       }
+      }
+     }
+    ],
+    "totalCount": 6
+   },
+   "playlists": {
+    "items": [
+     {
+      "__typename": "PlaylistResponseWrapper",
+      "data": {
+       "__typename": "Playlist",
+       "attributes": [],
+       "format": "",
+       "images": {
+        "items": [
+         {
+          "sources": [
+           {
+            "height": 640,
+            "url": "https://mosaic.scdn.co/640/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02462bb48f3d752ff0af12b414ab67616d00001e028bdedcb3d7502a89e9783d85",
+            "width": 640
+           },
+           {
+            "height": 300,
+            "url": "https://mosaic.scdn.co/300/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02462bb48f3d752ff0af12b414ab67616d00001e028bdedcb3d7502a89e9783d85",
+            "width": 300
+           },
+           {
+            "height": 60,
+            "url": "https://mosaic.scdn.co/60/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02462bb48f3d752ff0af12b414ab67616d00001e028bdedcb3d7502a89e9783d85",
+            "width": 60
+           }
+          ]
+         }
+        ]
+       },
+       "name": "Band of Horses - best of",
+       "ownerV2": {
+        "__typename": "UserResponseWrapper",
+        "data": {
+         "__typename": "User",
+         "avatar": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/718906763_10238994852383120_7941310415225186722_n.jpg?stp=cp1_dst-jpg_s50x50_tt6&_nc_cat=106&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=28885b&_nc_ohc=gqcLVSF4-2YQ7kNvwHCPv9z&_nc_oc=AdpfLPVFRef8bthg_IItr92OYz2BGNcdlCYotY7OYzTn2gFAJ7sjQ2gNzd4roBshPxr-m3BHhBsEqvAYMo7M3to4&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=OVk9s9OEORizAiKeD7Re-g&_nc_tpa=Q5bMBQK8H9FHs3D92tTQxMDq5SkvdsiJbM43_hi0q1M_R6LsEqAjymsNAghC6Rb3H-VhwJKndULG&oh=00_AQX9OGf64pu_V1yK0LVWoc2MONIRQibSRnnCXBXF8ym6AA&oe=6B10815E",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/718906763_10238994852383120_7941310415225186722_n.jpg?stp=cp1_dst-jpg_s320x320_tt6&_nc_cat=106&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=08baa4&_nc_ohc=gqcLVSF4-2YQ7kNvwHCPv9z&_nc_oc=AdpfLPVFRef8bthg_IItr92OYz2BGNcdlCYotY7OYzTn2gFAJ7sjQ2gNzd4roBshPxr-m3BHhBsEqvAYMo7M3to4&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=OVk9s9OEORizAiKeD7Re-g&_nc_tpa=Q5bMBQIb6P4s6VDwieWb3zfNvKX5m9wgKGvHJwV1h9Lc92nGD92Gh96nAhedgyQC0cHOtr9j61if&oh=00_AQXqjjEVB0TgcFej4wMe544zogHSJDbwjwADCEuUy8Ybdw&oe=6B10815E",
+            "width": 300
+           }
+          ]
+         },
+         "name": "Mat Arnell",
+         "socialHandle": null,
+         "uri": "spotify:user:12121412920",
+         "username": "12121412920"
+        }
+       },
+       "uri": "spotify:playlist:2VTAlM3fjGky6WaDbPhO3K"
+      }
+     },
+     {
+      "__typename": "PlaylistResponseWrapper",
+      "data": {
+       "__typename": "Playlist",
+       "attributes": [
+        {
+         "key": "request_id",
+         "value": "ssp~066154b8a6d91849be609ceb3e818bc47502"
+        },
+        {
+         "key": "image_url",
+         "value": "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img/radio-mobile/artist/0OdUWJ0sBjDrqHygGUXeCF/en"
+        },
+        {
+         "key": "header_image_url_desktop",
+         "value": "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img/radio-desktop/artist/0OdUWJ0sBjDrqHygGUXeCF/en"
+        },
+        {
+         "key": "should_show_promo_disclosure",
+         "value": "true"
+        },
+        {
+         "key": "send-impression-for-rows",
+         "value": "true"
+        },
+        {
+         "key": "correlation-id",
+         "value": "ssp~066154b8a6d91849be609ceb3e818bc47502"
+        }
+       ],
+       "format": "inspiredby-mix",
+       "images": {
+        "items": [
+         {
+          "sources": [
+           {
+            "height": null,
+            "url": "https://pickasso.spotifycdn.com/image/ab67c0de0000deef/dt/v1/img/radio/artist/0OdUWJ0sBjDrqHygGUXeCF/en",
+            "width": null
+           }
+          ]
+         }
+        ]
+       },
+       "name": "Band of Horses Radio",
+       "ownerV2": {
+        "__typename": "UserResponseWrapper",
+        "data": {
+         "__typename": "User",
+         "avatar": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67757000003b8255c25988a6ac314394d3fbf5",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab6775700000ee8555c25988a6ac314394d3fbf5",
+            "width": 300
+           }
+          ]
+         },
+         "name": "Spotify",
+         "socialHandle": null,
+         "uri": "spotify:user:spotify",
+         "username": "spotify"
+        }
+       },
+       "uri": "spotify:playlist:37i9dQZF1E4tcQYL2Wtnge"
+      }
+     },
+     {
+      "__typename": "PlaylistResponseWrapper",
+      "data": {
+       "__typename": "Playlist",
+       "attributes": [],
+       "format": "",
+       "images": {
+        "items": [
+         {
+          "sources": [
+           {
+            "height": 640,
+            "url": "https://mosaic.scdn.co/640/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02347d0e5dc865e987d015a44fab67616d00001e028d1a834dd4b6f6ca997da6a4",
+            "width": 640
+           },
+           {
+            "height": 300,
+            "url": "https://mosaic.scdn.co/300/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02347d0e5dc865e987d015a44fab67616d00001e028d1a834dd4b6f6ca997da6a4",
+            "width": 300
+           },
+           {
+            "height": 60,
+            "url": "https://mosaic.scdn.co/60/ab67616d00001e02024bdaecebd5e9d3b6a0949eab67616d00001e022b87b0858c3bbf5261698326ab67616d00001e02347d0e5dc865e987d015a44fab67616d00001e028d1a834dd4b6f6ca997da6a4",
+            "width": 60
+           }
+          ]
+         }
+        ]
+       },
+       "name": "Band of Horses Setlist 2026",
+       "ownerV2": {
+        "__typename": "UserResponseWrapper",
+        "data": {
+         "__typename": "User",
+         "avatar": {
+          "sources": [
+           {
+            "height": 64,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/910649126_10233808099280258_6385475510637407248_n.avif?stp=cp1_dst-jpg_s50x50_tt6&_nc_cat=102&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=28885b&_nc_ohc=N9gUD26p4jkQ7kNvwFNt1hM&_nc_oc=Adretk-4f69FHwr-FO6qcpAGJy88k9gsDiLHpWy42-1abtaVuuvCZaI0hIJr3jvT4cjhhYAjkAoTQRpk1jGd7gQg&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=XjdzTDlR64AHf-9CvmozzQ&_nc_tpa=Q5bMBQIxJ91-ZQYMJ3U9DqAFBAaHSco8NJUiwagqkUSloHmeOXsRr5db1itOQ9Mujg_0u8A9NMaT&oh=00_AQUaC-2tVDHCcn71-hK84xmU6ife9Oq0cDS-DKoQvlY2gw&oe=6B10924B",
+            "width": 64
+           },
+           {
+            "height": 300,
+            "url": "https://scontent-fra3-1.xx.fbcdn.net/v/t39.30808-1/910649126_10233808099280258_6385475510637407248_n.avif?stp=cp1_dst-jpg_s320x320_tt6&_nc_cat=102&_nc_map=urlgen_bucketless&ccb=1-7&_nc_sid=08baa4&_nc_ohc=N9gUD26p4jkQ7kNvwFNt1hM&_nc_oc=Adretk-4f69FHwr-FO6qcpAGJy88k9gsDiLHpWy42-1abtaVuuvCZaI0hIJr3jvT4cjhhYAjkAoTQRpk1jGd7gQg&_nc_zt=24&_nc_ht=scontent-fra3-1.xx&edm=AP4hL3IEAAAA&_nc_gid=XjdzTDlR64AHf-9CvmozzQ&_nc_tpa=Q5bMBQIPPmrIR5b6BenRz0xmPUdbB_st-tGFQVQcO7TnGrRFQ4UHxR3Wo5xMi--urk44NSbNMEdD&oh=00_AQULv_HjGP_GH5jmTQZGqj5ibbU8VmDpcfmj5ut4PIlx1w&oe=6B10924B",
+            "width": 300
+           }
+          ]
+         },
+         "name": "Noah Carter",
+         "socialHandle": null,
+         "uri": "spotify:user:1250259701",
+         "username": "1250259701"
+        }
+       },
+       "uri": "spotify:playlist:4TkC9kCUjsSWkMK6Uimmf8"
+      }
+     }
+    ],
+    "totalCount": 8
+   },
+   "podcasts": {
+    "items": [
+     {
+      "__typename": "PodcastResponseWrapper",
+      "data": {
+       "__typename": "Podcast",
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d97b82cefa177dd2631ee373c",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f97b82cefa177dd2631ee373c",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a97b82cefa177dd2631ee373c",
+          "width": 640
+         }
+        ]
+       },
+       "mediaType": "AUDIO",
+       "name": "The Dimestore Jukebox",
+       "publisher": {
+        "name": "Keith Haas"
+       },
+       "topics": {
+        "items": [
+         {
+          "__typename": "PodcastTopic",
+          "title": "Comedy",
+          "uri": "spotify:genre:0JQ5DAqbMKFNr6gDrHHVKL"
+         },
+         {
+          "__typename": "PodcastTopic",
+          "title": "Music",
+          "uri": "spotify:genre:music_interviews_podcasts-page"
+         }
+        ]
+       },
+       "uri": "spotify:show:7nAzyzFJpXeHkh4lTFjDiy"
+      }
+     },
+     {
+      "__typename": "PodcastResponseWrapper",
+      "data": {
+       "__typename": "Podcast",
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68dd9e69e3aa535274d2ebf7e7f",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1fd9e69e3aa535274d2ebf7e7f",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8ad9e69e3aa535274d2ebf7e7f",
+          "width": 640
+         }
+        ]
+       },
+       "mediaType": "AUDIO",
+       "name": "The Sound Podcast with Ira Haberman",
+       "publisher": {
+        "name": "The Sound Podcast"
+       },
+       "topics": {
+        "items": [
+         {
+          "__typename": "PodcastTopic",
+          "title": "Music",
+          "uri": "spotify:genre:music_interviews_podcasts-page"
+         }
+        ]
+       },
+       "uri": "spotify:show:6DWTiZflnEL8I2YaF7sEe3"
+      }
+     },
+     {
+      "__typename": "PodcastResponseWrapper",
+      "data": {
+       "__typename": "Podcast",
+       "coverArt": {
+        "sources": [
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab6765630000f68d8d0e48f4a73daf13a9030c4b",
+          "width": 64
+         },
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67656300005f1f8d0e48f4a73daf13a9030c4b",
+          "width": 300
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6765630000ba8a8d0e48f4a73daf13a9030c4b",
+          "width": 640
+         }
+        ]
+       },
+       "mediaType": "AUDIO",
+       "name": "NIEWYDANE POLSKIE ",
+       "publisher": {
+        "name": "NIEWYDANE POLSKIE"
+       },
+       "topics": {
+        "items": [
+         {
+          "__typename": "PodcastTopic",
+          "title": "Philosophy",
+          "uri": "spotify:genre:0JQ5IMCbQBLjLJlIwYDak9"
+         }
+        ]
+       },
+       "uri": "spotify:show:6q09jbDYqM5VWfQtEzpxJ5"
+      }
+     }
+    ],
+    "totalCount": 6
+   },
+   "tracksV2": {
+    "items": [
+     {
+      "item": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e",
+            "width": 300
+           },
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e",
+            "width": 64
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e",
+            "width": 640
+           }
+          ]
+         },
+         "id": "7ik4rjxOnmwnAWWzjj5ni3",
+         "name": "Everything All The Time",
+         "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Band of Horses"
+           },
+           "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "duration": {
+         "totalMilliseconds": 322173
+        },
+        "id": "5lRzWDEe7UuedU2QPsFg0K",
+        "trackMediaType": "AUDIO",
+        "name": "The Funeral",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:5lRzWDEe7UuedU2QPsFg0K"
+       }
+      },
+      "matchedFields": []
+     },
+     {
+      "item": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67616d00001e0295e2fd1accb339fa14878190",
+            "width": 300
+           },
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67616d0000485195e2fd1accb339fa14878190",
+            "width": 64
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab67616d0000b27395e2fd1accb339fa14878190",
+            "width": 640
+           }
+          ]
+         },
+         "id": "7xYiTrbTL57QO0bb4hXIKo",
+         "name": "Lust For Life",
+         "uri": "spotify:album:7xYiTrbTL57QO0bb4hXIKo"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Lana Del Rey"
+           },
+           "uri": "spotify:artist:00FQb4jTyendYWaN8pK0wa"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "EXPLICIT"
+        },
+        "duration": {
+         "totalMilliseconds": 275616
+        },
+        "id": "0dssTLrqY79Klk6jx2RXCj",
+        "trackMediaType": "AUDIO",
+        "name": "When The World Was At War We Kept Dancing",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:0dssTLrqY79Klk6jx2RXCj"
+       }
+      },
+      "matchedFields": [
+       "LYRICS"
+      ]
+     },
+     {
+      "item": {
+       "__typename": "TrackResponseWrapper",
+       "data": {
+        "__typename": "Track",
+        "albumOfTrack": {
+         "coverArt": {
+          "sources": [
+           {
+            "height": 300,
+            "url": "https://i.scdn.co/image/ab67616d00001e027a863713ed21193f3cf07e45",
+            "width": 300
+           },
+           {
+            "height": 64,
+            "url": "https://i.scdn.co/image/ab67616d000048517a863713ed21193f3cf07e45",
+            "width": 64
+           },
+           {
+            "height": 640,
+            "url": "https://i.scdn.co/image/ab67616d0000b2737a863713ed21193f3cf07e45",
+            "width": 640
+           }
+          ]
+         },
+         "id": "4T2TQZ3hlWAsCe9PXK3uM9",
+         "name": "Diplo Presents Thomas Wesley: Chapter 2 - Swamp Savant",
+         "uri": "spotify:album:4T2TQZ3hlWAsCe9PXK3uM9"
+        },
+        "artists": {
+         "items": [
+          {
+           "profile": {
+            "name": "Diplo"
+           },
+           "uri": "spotify:artist:5fMUXHkw8R8eOP2RNVYEZX"
+          },
+          {
+           "profile": {
+            "name": "Jessie Murph"
+           },
+           "uri": "spotify:artist:2yLzlEFtIS0Q9UkyBZdQA7"
+          },
+          {
+           "profile": {
+            "name": "Polo G"
+           },
+           "uri": "spotify:artist:6AgTAQt8XS6jRWi4sX7w49"
+          }
+         ]
+        },
+        "contentRating": {
+         "label": "NONE"
+        },
+        "duration": {
+         "totalMilliseconds": 204325
+        },
+        "id": "60eA3QITW5G2D7Woc11uKc",
+        "trackMediaType": "AUDIO",
+        "name": "Heartbroken (feat. Jessie Murph & Polo G)",
+        "playability": {
+         "playable": true,
+         "reason": "PLAYABLE"
+        },
+        "uri": "spotify:track:60eA3QITW5G2D7Woc11uKc"
+       }
+      },
+      "matchedFields": [
+       "LYRICS"
+      ]
+     }
+    ],
+    "totalCount": 5
+   }
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "8bbd02dd-73f6-9a90-ccb6-66d472192461/HQxU"
+   },
+   "/searchV2/topResultsV2": {
+    "search-api": "8bbd02dd-73f6-9a90-ccb6-66d472192461/Ffj3"
+   }
+  }
+ }
+}

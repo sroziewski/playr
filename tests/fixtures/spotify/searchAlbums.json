@@ -1,0 +1,164 @@
+{
+ "data": {
+  "searchV2": {
+   "albumsV2": {
+    "items": [
+     {
+      "__typename": "AlbumResponseWrapper",
+      "data": {
+       "__typename": "Album",
+       "artists": {
+        "items": [
+         {
+          "profile": {
+           "name": "Band of Horses"
+          },
+          "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+         }
+        ]
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02024bdaecebd5e9d3b6a0949e",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851024bdaecebd5e9d3b6a0949e",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273024bdaecebd5e9d3b6a0949e",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "year": 2006
+       },
+       "isAlbumPreRelease": false,
+       "name": "Everything All The Time",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "preReleaseEndDateTime": null,
+       "type": "ALBUM",
+       "uri": "spotify:album:7ik4rjxOnmwnAWWzjj5ni3"
+      }
+     },
+     {
+      "__typename": "AlbumResponseWrapper",
+      "data": {
+       "__typename": "Album",
+       "artists": {
+        "items": [
+         {
+          "profile": {
+           "name": "Band of Horses"
+          },
+          "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+         }
+        ]
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e022b87b0858c3bbf5261698326",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d000048512b87b0858c3bbf5261698326",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b2732b87b0858c3bbf5261698326",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "year": 2007
+       },
+       "isAlbumPreRelease": false,
+       "name": "Cease To Begin",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "preReleaseEndDateTime": null,
+       "type": "ALBUM",
+       "uri": "spotify:album:0zWsqSsamm615uHbVj7uiZ"
+      }
+     },
+     {
+      "__typename": "AlbumResponseWrapper",
+      "data": {
+       "__typename": "Album",
+       "artists": {
+        "items": [
+         {
+          "profile": {
+           "name": "Band of Horses"
+          },
+          "uri": "spotify:artist:0OdUWJ0sBjDrqHygGUXeCF"
+         }
+        ]
+       },
+       "coverArt": {
+        "sources": [
+         {
+          "height": 300,
+          "url": "https://i.scdn.co/image/ab67616d00001e02177de49b11e58ce1ec46fbf9",
+          "width": 300
+         },
+         {
+          "height": 64,
+          "url": "https://i.scdn.co/image/ab67616d00004851177de49b11e58ce1ec46fbf9",
+          "width": 64
+         },
+         {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab67616d0000b273177de49b11e58ce1ec46fbf9",
+          "width": 640
+         }
+        ]
+       },
+       "date": {
+        "year": 2022
+       },
+       "isAlbumPreRelease": false,
+       "name": "Things Are Great",
+       "playability": {
+        "playable": true,
+        "reason": "PLAYABLE"
+       },
+       "preReleaseEndDateTime": null,
+       "type": "ALBUM",
+       "uri": "spotify:album:6oDxFhDxCrSxiPgy6Xlact"
+      }
+     }
+    ],
+    "pagingInfo": {
+     "limit": 3,
+     "nextOffset": 3
+    },
+    "totalCount": 131
+   },
+   "query": "band of horses"
+  }
+ },
+ "extensions": {
+  "requestIds": {
+   "/searchV2": {
+    "search-api": "b6476fc5-f56c-c04e-75a2-fe6c7b017686/Wrgo"
+   }
+  }
+ }
+}
