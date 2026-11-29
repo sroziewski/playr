@@ -29,6 +29,36 @@ pub const PROXY_ENV: &str = "PLAYR_SPOTIFY_PROXY";
 pub const LOGIN_PORT_ENV: &str = "PLAYR_SPOTIFY_LOGIN_PORT";
 
 pub const NOT_PREMIUM: &str = "Spotify Premium is needed for Spotify's own sound";
+/// Spotify stopped handing song keys to librespot-based players for most accounts ("these
+/// devices are being phased out"); without the key a song cannot be decrypted.
+pub const KEYS_REFUSED: &str = "Spotify no longer lets players like playr decrypt songs on this account";
+/// How long a refused key keeps songs on YouTube before Spotify is asked again.
+pub const KEYS_RECHECK: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Whether a key refusal recorded at `written` (unix seconds) still stands at `now`. A
+/// timestamp in the future (the clock was moved back) does not: Spotify is asked again.
+pub fn keys_refusal_stands(written: u64, now: u64) -> bool {
+    now >= written && now - written < KEYS_RECHECK.as_secs()
+}
+
+/// Whether a failed key request is Spotify saying no (its "audio key error" answer, which
+/// librespot reports as unavailable), as opposed to a timeout or a dropped connection, which
+/// may pass and must not keep songs off Spotify for a day.
+pub fn key_refusal(unavailable: bool, message: &str) -> bool {
+    unavailable && message.contains("audio key error")
+}
+
+/// The Spotify window's line about where signed-in songs play from.
+pub fn sound_line(user: &str, keys_refused: bool, cooling_down: bool) -> String {
+    let who = if user.is_empty() { String::new() } else { format!(" as {user}") };
+    if keys_refused {
+        format!("{KEYS_REFUSED}, so songs play from YouTube (signed in{who}).")
+    } else if cooling_down {
+        format!("Spotify can't be reached; songs play from YouTube for a few minutes (signed in{who}).")
+    } else {
+        format!("Songs play from Spotify (signed in{who}).")
+    }
+}
 
 /// `spotify:track:<22 base-62 characters>`.
 pub fn is_track_uri(s: &str) -> bool {
@@ -52,14 +82,15 @@ pub const SIGN_IN_DEADLINE: std::time::Duration = std::time::Duration::from_secs
 /// Signed in, and Spotify was not found unreachable in the last few minutes: what decides
 /// whether a song is tried on Spotify first (and so whether YouTube is looked up in advance).
 pub fn usable() -> bool {
-    signed_in() && !imp::cooling_down()
+    // Nor may Spotify have refused this account its song keys lately (see `keys_refused`).
+    signed_in() && !imp::cooling_down() && !imp::keys_refused()
 }
 
 pub fn signed_in() -> bool {
     matches!(state(), SignIn::SignedIn { .. })
 }
 
-pub use imp::{cancel_sign_in, cooling_down, open, sign_in, sign_out, state};
+pub use imp::{cancel_sign_in, cooling_down, keys_refused, open, sign_in, sign_out, state};
 
 /// Whether a failed connect means Spotify turned these credentials or this account down (so
 /// they are forgotten), with the reason to show; `None` when the failure may pass. librespot
@@ -155,6 +186,10 @@ mod imp {
         false
     }
 
+    pub fn keys_refused() -> bool {
+        false
+    }
+
     pub fn open(_uri: &str, _abort: &AtomicBool) -> Result<Box<dyn Demuxer>, String> {
         Err(WHY.into())
     }
@@ -177,7 +212,10 @@ mod imp {
     use librespot_core::{Session, SessionConfig, SpotifyId, SpotifyUri};
     use librespot_metadata::audio::{AudioFileFormat, AudioFiles, AudioItem};
 
-    use super::{LOGIN_PORT_ENV, PROXY_ENV, SIGN_IN_DEADLINE, SignIn, Skipped, account_refusal, is_track_uri, refusal};
+    use super::{
+        KEYS_REFUSED, LOGIN_PORT_ENV, PROXY_ENV, SIGN_IN_DEADLINE, SignIn, Skipped, account_refusal, is_track_uri, key_refusal,
+        keys_refusal_stands, refusal,
+    };
     use crate::demux::{Demuxer, SymDemuxer};
 
     /// Spotify's desktop client, the one librespot signs in as; its login accepts a redirect
@@ -245,6 +283,10 @@ mod imp {
     /// Which sign-in the deadline timer belongs to, so it never cancels a later one.
     static ATTEMPT: AtomicU64 = AtomicU64::new(0);
     static UNREACHABLE_AT: Mutex<Option<Instant>> = Mutex::new(None);
+    /// When Spotify last refused a song key (unix seconds), as kept in [`KEYS_MARKER`]; the
+    /// outer `None` means the file was not read yet.
+    static KEYS_REFUSED_AT: Mutex<Option<Option<u64>>> = Mutex::new(None);
+    const KEYS_MARKER: &str = "keys-refused";
 
     fn engine() -> Result<&'static Engine, String> {
         ENGINE
@@ -276,6 +318,35 @@ mod imp {
     fn forget_saved() {
         if let Some(dir) = dir() {
             let _ = std::fs::remove_file(dir.join("credentials.json"));
+        }
+    }
+
+    fn now_unix() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    }
+
+    /// Spotify refused this account a song key within [`super::KEYS_RECHECK`]; kept on disk so a
+    /// restart does not try (and wait for) Spotify again on every song.
+    pub fn keys_refused() -> bool {
+        let mut at = KEYS_REFUSED_AT.lock().unwrap();
+        let written = *at.get_or_insert_with(|| {
+            let text = std::fs::read_to_string(dir()?.join(KEYS_MARKER)).ok()?;
+            text.trim().parse().ok()
+        });
+        written.is_some_and(|w| keys_refusal_stands(w, now_unix()))
+    }
+
+    fn set_keys_refused(refused: bool) {
+        let now = now_unix();
+        *KEYS_REFUSED_AT.lock().unwrap() = Some(refused.then_some(now));
+        if let Some(dir) = dir() {
+            let file = dir.join(KEYS_MARKER);
+            if refused {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::fs::write(file, now.to_string());
+            } else {
+                let _ = std::fs::remove_file(file);
+            }
         }
     }
 
@@ -413,6 +484,7 @@ mod imp {
         match &result {
             Ok(user) => {
                 *UNREACHABLE_AT.lock().unwrap() = None;
+                set_keys_refused(false);
                 set_state(SignIn::SignedIn { user: user.clone() });
             }
             Err(e) => set_state(SignIn::Failed(e.clone())),
@@ -484,6 +556,7 @@ mod imp {
         forget_saved();
         set_state(SignIn::SignedOut);
         *UNREACHABLE_AT.lock().unwrap() = None;
+        set_keys_refused(false);
         let session = ENGINE.get().and_then(|e| e.as_ref().ok()).and_then(|e| e.session.lock().unwrap().take());
         if let Some(session) = session {
             session.shutdown();
@@ -533,7 +606,14 @@ mod imp {
         let engine = engine()?;
         let session = session(engine, abort)?;
         let (file, key, format) = match run(engine, abort, OPEN_TIMEOUT, fetch(&session, uri)) {
-            Ok(found) => found,
+            Ok(Ok(found)) => found,
+            Ok(Err(KeyRefused(e))) => {
+                // A sign-out while this was waiting already cleared the marker; keep it cleared.
+                if saved().is_some() {
+                    set_keys_refused(true);
+                }
+                return Err(format!("{KEYS_REFUSED} ({e})"));
+            }
             Err(e) => {
                 // A dropped connection shows up here first; the next track reconnects.
                 if session.is_invalid() {
@@ -548,14 +628,18 @@ mod imp {
         let controller = file.get_stream_loader_controller().map_err(|e| e.to_string())?;
         let len = controller.len() as u64;
         let skip = if AudioFiles::is_ogg_vorbis(format) { OGG_HEADER_END } else { 0 };
-        let source = Skipped::new(AudioDecrypt::new(key, file), skip, len).map_err(|e| format!("its file could not be read ({e})"))?;
+        let source = Skipped::new(AudioDecrypt::new(Some(key), file), skip, len).map_err(|e| format!("its file could not be read ({e})"))?;
         controller.set_stream_mode();
         let ext = if AudioFiles::is_ogg_vorbis(format) { "ogg" } else { "mp3" };
         let demux = SymDemuxer::open(Box::new(source), Some(ext), AudioFiles::mime_type(format))?;
         Ok(Box::new(demux))
     }
 
-    async fn fetch(session: &Session, uri: &str) -> Result<(AudioFile, Option<AudioKey>, AudioFileFormat), String> {
+    struct KeyRefused(String);
+
+    /// The track's file and its key; the key is asked for first, so a refused one costs no
+    /// download (and no decoder trying to read encrypted bytes).
+    async fn fetch(session: &Session, uri: &str) -> Result<Result<(AudioFile, AudioKey, AudioFileFormat), KeyRefused>, String> {
         let uri = SpotifyUri::from_uri(uri).map_err(|e| e.to_string())?;
         let mut item = AudioItem::get_file(session, uri).await.map_err(|e| format!("it has no such track ({e})"))?;
         if item.availability.is_ok() && item.files.is_empty() {
@@ -578,11 +662,15 @@ mod imp {
             .find_map(|f| item.files.get(f).map(|id| (*f, *id)))
             .ok_or("it offers this song in no format playr can play")?;
         let track = SpotifyId::try_from(&item.track_id).map_err(|e| e.to_string())?;
+        let key = match session.audio_key().request(track, file_id).await {
+            Ok(key) => key,
+            Err(e) if key_refusal(e.kind == librespot_core::error::ErrorKind::Unavailable, &e.to_string()) => {
+                return Ok(Err(KeyRefused(e.to_string())));
+            }
+            Err(e) => return Err(format!("its key did not come ({e})")),
+        };
         let file = AudioFile::open(session, file_id, bytes_per_second(format)).await.map_err(|e| format!("it did not send the file ({e})"))?;
-        // librespot does the same: a file without a key is tried as it is, and fails to parse
-        // if it was encrypted after all.
-        let key = session.audio_key().request(track, file_id).await.ok();
-        Ok((file, key, format))
+        Ok(Ok((file, key, format)))
     }
 
     fn bytes_per_second(format: AudioFileFormat) -> usize {

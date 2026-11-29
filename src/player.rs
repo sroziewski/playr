@@ -451,6 +451,14 @@ impl Player {
         self.shared.resume.set_flag(resume::AUDIO_ONLY, on);
     }
 
+    pub fn spotify_native(&self) -> bool {
+        self.shared.resume.flag(resume::SPOTIFY_NATIVE).unwrap_or(false)
+    }
+
+    pub fn set_spotify_native(&self, on: bool) {
+        self.shared.resume.set_flag(resume::SPOTIFY_NATIVE, on);
+    }
+
     pub fn seek(&self, secs: f64) {
         let _ = self.tx.send(Cmd::Seek(secs));
     }

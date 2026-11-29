@@ -132,6 +132,7 @@ impl App {
             ended_seen: None,
             tray,
         };
+        app.spotify.native = app.player.spotify_native();
         if let Some(target) = initial {
             app.open_target(&cc.egui_ctx, target);
         }
@@ -1162,11 +1163,27 @@ impl eframe::App for App {
         if let Some(url) = self.spotify.show(&ctx, &status.source, self.player.shared.cookie_jar(), &mut self.library) {
             self.player.open(url);
         }
+        let native = self.spotify.poll_native(&status.source);
+        if let Some(on) = native.native_set {
+            self.player.set_spotify_native(on);
+        }
+        if native.stop_here {
+            self.player.stop();
+        }
+        if let Some(url) = native.play_here {
+            self.player.open(url);
+        }
+        if let Some(note) = native.note {
+            self.show_osd(note);
+        }
         if let Some(target) = self.library_window.show(&ctx, &mut self.library, &status.source) {
             self.player.open(target);
         }
         self.leave_watch_later_when_ended(&status);
         self.netflix.show(&ctx, self.player.shared.cookie_jar());
+        if self.netflix.take_wants_cookies() {
+            self.browse_cookies();
+        }
         let windowed = ctx.input(|i| !corner::defer_placement(i.viewport().fullscreen.unwrap_or(false), i.viewport().maximized.unwrap_or(false)));
         if let Some(c) = self.corner_pending.filter(|_| windowed) {
             self.corner_pending = None;

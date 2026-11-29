@@ -1926,3 +1926,86 @@ mod requests {
         assert_eq!(unreadable, Ok(Info::not_found(1_800_000_222)));
     }
 }
+
+mod stale_cookies {
+    use super::*;
+    use playr::cookies::{self, CookieJar};
+
+    const AT: u64 = 1_800_000_000;
+
+    /// One Netscape cookies.txt line.
+    fn line(domain: &str, subdomains: bool, path: &str, secure: bool, expires: u64, name: &str) -> String {
+        let flag = |b: bool| if b { "TRUE" } else { "FALSE" };
+        format!("{domain}\t{}\t{path}\t{}\t{expires}\t{name}\tv-{name}\n", flag(subdomains), flag(secure))
+    }
+
+    fn jar(lines: &[String]) -> CookieJar {
+        cookies::parse(&lines.concat()).expect("cookie lines")
+    }
+
+    #[test]
+    fn only_the_errors_that_ask_for_a_fresh_cookies_file_need_new_cookies() {
+        // The first two are the texts auth_url and path_evaluator give when Netflix turns the
+        // cookies down; the rest are path_evaluator's and the transport's other errors.
+        let cases = [
+            ("no authURL on /browse", "Netflix did not accept the cookies (sign in to netflix.com in the browser and choose a fresh cookies file)", true),
+            ("401/403 twice", "Netflix refused the request (sign in again in the browser and choose a fresh cookies file)", true),
+            ("429", "Netflix asks to wait before browsing again", false),
+            ("404", "Netflix changed its website and playr cannot read its catalogue any more", false),
+            ("another status", "Netflix answered with error 500", false),
+            ("unreachable", "cannot reach Netflix: connection refused", false),
+            ("unreadable", UNREADABLE, false),
+            ("empty", "", false),
+        ];
+        let mut bad = Vec::new();
+        for (case, error, expected) in cases {
+            let actual = netflix::needs_new_cookies(error);
+            expect!(bad, actual == expected, "{case}: needs_new_cookies({error:?}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_jar_is_current_while_a_netflix_cookie_sent_to_www_netflix_com_has_not_expired() {
+        let cases: [(&str, Vec<String>, bool); 15] = [
+            ("expires a second after now", vec![line(".netflix.com", true, "/", true, AT + 1, "NetflixId")], true),
+            ("expires a year after now", vec![line(".netflix.com", true, "/", false, AT + 365 * 86_400, "SecureNetflixId")], true),
+            ("expires right now", vec![line(".netflix.com", true, "/", true, AT, "NetflixId")], false),
+            ("expired a second ago", vec![line(".netflix.com", true, "/", true, AT - 1, "NetflixId")], false),
+            ("a session cookie", vec![line(".netflix.com", true, "/", true, 0, "nfvdid")], true),
+            ("set for www.netflix.com itself", vec![line("www.netflix.com", false, "/", true, AT + 60, "memclid")], true),
+            ("for the path /browse", vec![line(".netflix.com", true, "/browse", true, AT + 60, "pathy")], true),
+            ("for another path", vec![line(".netflix.com", true, "/account", true, AT + 60, "pathy")], false),
+            ("set for another netflix subdomain", vec![line("assets.netflix.com", false, "/", true, AT + 60, "asset")], false),
+            ("set for netflix.com without its subdomains", vec![line("netflix.com", false, "/", true, AT + 60, "hostonly")], false),
+            ("another site", vec![line(".example.com", true, "/", true, AT + 60, "other")], false),
+            ("a look-alike site", vec![line(".notnetflix.com", true, "/", true, AT + 60, "fake")], false),
+            (
+                "an expired netflix cookie and a current one after it",
+                vec![line(".netflix.com", true, "/", true, AT - 10, "NetflixId"), line(".netflix.com", true, "/", true, AT + 10, "SecureNetflixId")],
+                true,
+            ),
+            (
+                "an expired netflix cookie and a current one of another site",
+                vec![line(".netflix.com", true, "/", true, AT - 10, "NetflixId"), line(".example.com", true, "/", true, AT + 10, "other")],
+                false,
+            ),
+            (
+                "only expired netflix cookies",
+                vec![line(".netflix.com", true, "/", true, AT - 10, "NetflixId"), line("www.netflix.com", false, "/", true, 1, "memclid")],
+                false,
+            ),
+        ];
+        let mut bad = Vec::new();
+        for (case, lines, expected) in cases {
+            let actual = netflix::has_current_cookies(&jar(&lines), AT);
+            expect!(bad, actual == expected, "{case}: has_current_cookies(…, {AT}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn an_empty_jar_is_not_current() {
+        assert!(!netflix::has_current_cookies(&CookieJar::default(), AT), "an empty jar counted as current");
+    }
+}

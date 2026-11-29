@@ -18,6 +18,8 @@ const SETTINGS_V1: redb::TableDefinition<&str, bool> = redb::TableDefinition::ne
 
 /// The setting name of "audio only" (play sound alone, without decoding the picture).
 pub const AUDIO_ONLY: &str = "audio_only";
+/// The Spotify window's "Native" tick: songs play in the Spotify app.
+pub const SPOTIFY_NATIVE: &str = "spotify_native";
 
 /// Separator between the target and the playlist entry inside a key.
 const KEY_SEP: u8 = 0x1f;

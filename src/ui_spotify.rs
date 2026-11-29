@@ -16,6 +16,7 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Key, RichText, S
 use crate::browse::{self, Arrival, Back, RequestOf};
 use crate::cookies::CookieJar;
 use crate::media::format_time;
+use crate::spotify_app::{self, Control, Link};
 use crate::spotify_audio::{self, SignIn};
 use crate::spotify_browse::{self, Channel, Filter, Item, Kind, Listing, Nav, Query, Recent};
 use crate::ui_thumbs::{Thumb, Thumbs};
@@ -26,6 +27,43 @@ const THUMB: egui::Vec2 = egui::Vec2::new(72.0, 72.0);
 /// See the YouTube window's guard: the second click of a double click must not pause the
 /// pick that just started.
 const CLOSE_GUARD: Duration = Duration::from_millis(500);
+
+/// What happened with "Native" since the last frame, for the app to act on.
+#[derive(Debug, Default)]
+pub struct NativeOutcome {
+    /// Native playing could not start: play this here instead.
+    pub play_here: Option<String>,
+    /// The Spotify app plays now: stop playr's own playback.
+    pub stop_here: bool,
+    pub note: Option<String>,
+    /// The tick changed: remember it.
+    pub native_set: Option<bool>,
+}
+
+/// Said when playr starts playing something itself while a pick plays in the Spotify app.
+pub const PAUSED: &str = "Paused the Spotify app";
+
+/// How often the Spotify app is asked what it plays while the window shows it.
+const NOW_PLAYING_EVERY: Duration = Duration::from_secs(5);
+
+type NowPlaying = Result<Option<(String, bool)>, String>;
+
+/// What a finished native job means for the app: the Spotify app plays (stop playr), or it
+/// could not (play `url` here, saying why).
+pub fn native_outcome(result: Result<(), String>, url: &str) -> NativeOutcome {
+    match result {
+        Ok(()) => NativeOutcome { stop_here: true, note: Some("Playing in the Spotify app".into()), ..NativeOutcome::default() },
+        Err(e) => NativeOutcome { play_here: Some(url.to_string()), note: Some(format!("Spotify app: {e}; playing here instead")), ..NativeOutcome::default() },
+    }
+}
+
+struct NativeJob {
+    rx: Receiver<Result<(), String>>,
+    url: String,
+    /// What playr played when the pick was made; once that changes, the user moved on and
+    /// the job's outcome no longer applies.
+    playing: String,
+}
 
 struct Job {
     id: u64,
@@ -46,6 +84,19 @@ pub struct SpotifyBrowser {
     focus_input: bool,
     scroll_top: bool,
     closed_at: Option<Instant>,
+    /// "Native": picks play in the Spotify app (see [`crate::spotify_app`]).
+    pub native: bool,
+    native_set: Option<bool>,
+    native_job: Option<NativeJob>,
+    /// A pick plays in the Spotify app: the next thing playr itself plays pauses it. Holds
+    /// what playr played when the app started (still shown until playr's stop lands).
+    native_playing: Option<String>,
+    pending_note: Option<String>,
+    native_note: Option<String>,
+    native_abort: Arc<AtomicBool>,
+    now_playing: Option<(String, bool)>,
+    now_playing_rx: Option<Receiver<NowPlaying>>,
+    now_playing_at: Option<Instant>,
 }
 
 impl Default for SpotifyBrowser {
@@ -63,6 +114,16 @@ impl Default for SpotifyBrowser {
             focus_input: false,
             scroll_top: false,
             closed_at: None,
+            native: false,
+            native_set: None,
+            native_job: None,
+            native_playing: None,
+            pending_note: None,
+            native_note: None,
+            native_abort: Arc::new(AtomicBool::new(false)),
+            now_playing: None,
+            now_playing_rx: None,
+            now_playing_at: None,
         }
     }
 }
@@ -197,7 +258,198 @@ impl SpotifyBrowser {
         if !open || picked.is_some() || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.close();
         }
-        picked
+        match picked {
+            Some(url) if self.native && spotify_app::signed_in() => {
+                self.play_native(ctx, url, playing);
+                None
+            }
+            other => other,
+        }
+    }
+
+    /// Asks the Spotify app to play `url` (what a pick does with Native ticked), on a thread;
+    /// [`Self::poll_native`] reports back. `playing` is what playr plays at that moment.
+    pub fn play_native(&mut self, ctx: &egui::Context, url: String, playing: &str) {
+        self.native_abort.store(true, Ordering::Relaxed);
+        let abort = Arc::new(AtomicBool::new(false));
+        self.native_abort = abort.clone();
+        let (tx, rx) = channel();
+        let (target, repaint) = (url.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let result = spotify_app::play(&target, &abort);
+            if !abort.load(Ordering::Relaxed) {
+                let _ = tx.send(result);
+                repaint.request_repaint();
+            }
+        });
+        self.native_job = Some(NativeJob { rx, url, playing: playing.to_string() });
+        self.native_note = Some("Starting it in the Spotify app…".into());
+        self.pending_note = self.native_note.clone();
+    }
+
+    fn drop_native_job(&mut self) {
+        self.native_abort.store(true, Ordering::Relaxed);
+        if self.native_job.take().is_some() {
+            self.native_note = None;
+            self.pending_note = None;
+        }
+    }
+
+    /// Ticks or unticks Native (what the checkbox does); unticking drops a pick still
+    /// starting in the Spotify app.
+    pub fn set_native(&mut self, on: bool) {
+        self.native = on;
+        self.native_set = Some(on);
+        if !on {
+            self.drop_native_job();
+        }
+    }
+
+    /// Call every frame (also while the window is closed). `playing` is what playr plays now.
+    pub fn poll_native(&mut self, playing: &str) -> NativeOutcome {
+        let mut out = NativeOutcome { native_set: self.native_set.take(), note: self.pending_note.take(), ..NativeOutcome::default() };
+        // playr's Stop empties `playing`: that is making room for the app, not moving on.
+        if self.native_job.as_ref().is_some_and(|j| !playing.is_empty() && j.playing != playing) {
+            self.drop_native_job();
+            out.note = Some("Not started in the Spotify app: something else plays here now".into());
+        }
+        if let Some(job) = &self.native_job {
+            match job.rx.try_recv() {
+                Ok(result) => {
+                    let done = native_outcome(result, &job.url);
+                    if done.stop_here {
+                        self.native_playing = Some(playing.to_string());
+                    }
+                    self.native_note = done.note.clone();
+                    self.now_playing_at = None;
+                    self.native_job = None;
+                    out = NativeOutcome { native_set: out.native_set, ..done };
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.native_job = None,
+            }
+        }
+        if let Some(left) = &mut self.native_playing {
+            if playing.is_empty() {
+                left.clear();
+            } else if playing != left {
+                self.native_playing = None;
+                std::thread::spawn(|| spotify_app::control(Control::Pause));
+                self.now_playing = None;
+                out.note = Some(PAUSED.into());
+            }
+        }
+        if let Some(rx) = &self.now_playing_rx
+            && let Ok(answer) = rx.try_recv()
+        {
+            self.now_playing_rx = None;
+            match answer {
+                Ok(now) => self.now_playing = now,
+                Err(e) => self.native_note = Some(e),
+            }
+        }
+        out
+    }
+
+    fn ask_now_playing(&mut self, ctx: &egui::Context) {
+        if self.now_playing_rx.is_some() || self.now_playing_at.is_some_and(|t| t.elapsed() < NOW_PLAYING_EVERY) {
+            return;
+        }
+        self.now_playing_at = Some(Instant::now());
+        let (tx, rx) = channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(spotify_app::now_playing());
+            repaint.request_repaint();
+        });
+        self.now_playing_rx = Some(rx);
+        ctx.request_repaint_after(NOW_PLAYING_EVERY);
+    }
+
+    fn send_control(&mut self, ctx: &egui::Context, c: Control) {
+        let (tx, rx) = channel();
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let result = spotify_app::control(c).and_then(|()| {
+                std::thread::sleep(Duration::from_millis(400));
+                spotify_app::now_playing()
+            });
+            let _ = tx.send(result);
+            repaint.request_repaint();
+        });
+        self.now_playing_rx = Some(rx);
+        self.now_playing_at = Some(Instant::now());
+    }
+
+    fn sign_in_native(ctx: &egui::Context) {
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = spotify_app::sign_in();
+            ctx.request_repaint();
+        });
+    }
+
+    /// The "Native" tick and, when it is on, the Spotify app's sign-in, player buttons and
+    /// what it plays.
+    fn native_row(&mut self, ui: &mut egui::Ui) -> bool {
+        let ctx = ui.ctx().clone();
+        let tip = "Play picks in the Spotify app on this computer (Spotify Premium), started hidden and steered by playr. Off: songs play here as before.";
+        let mut on = self.native;
+        if ui.checkbox(&mut on, "Native").on_hover_text(tip).changed() {
+            self.set_native(on);
+            if on && spotify_app::state() == Link::SignedOut {
+                Self::sign_in_native(&ctx);
+            }
+        }
+        if !self.native {
+            return false;
+        }
+        match spotify_app::state() {
+            Link::NoApp(e) => {
+                ui.colored_label(ui.visuals().warn_fg_color, e);
+            }
+            Link::Waiting => {
+                ui.spinner();
+                ui.weak("Finish signing in to Spotify in your browser…");
+                if ui.small_button("Cancel").clicked() {
+                    spotify_app::cancel_sign_in();
+                }
+            }
+            Link::SignedIn => {
+                self.ask_now_playing(&ctx);
+                if ui.small_button("⏮").on_hover_text("Previous").clicked() {
+                    self.send_control(&ctx, Control::Previous);
+                }
+                let playing = self.now_playing.as_ref().is_some_and(|(_, p)| *p);
+                let (label, c) = if playing { ("⏸", Control::Pause) } else { ("▶", Control::Resume) };
+                if ui.small_button(label).clicked() {
+                    self.send_control(&ctx, c);
+                }
+                if ui.small_button("⏭").on_hover_text("Next").clicked() {
+                    self.send_control(&ctx, Control::Next);
+                }
+                match &self.now_playing {
+                    Some((what, _)) => ui.weak(format!("Spotify app: {what}")),
+                    None => ui.weak("Songs play in the Spotify app."),
+                };
+                if let Some(note) = &self.native_note {
+                    ui.weak(format!("({note})"));
+                }
+                if ui.small_button("Sign out").on_hover_text("Forget playr's sign-in for the Spotify app").clicked() {
+                    spotify_app::sign_out();
+                    self.now_playing = None;
+                }
+            }
+            other => {
+                if let Link::Failed(e) = &other {
+                    ui.colored_label(ui.visuals().warn_fg_color, format!("Spotify: {e}"));
+                }
+                if ui.small_button("Sign in to Spotify").on_hover_text("Lets playr steer the Spotify app; opens Spotify's login in your browser.").clicked() {
+                    Self::sign_in_native(&ctx);
+                }
+            }
+        }
+        true
     }
 
     fn contents(&mut self, ui: &mut egui::Ui, playing: &str, library: &mut Library) -> Option<String> {
@@ -240,7 +492,10 @@ impl SpotifyBrowser {
                 }
             }
         });
-        Self::sound_row(ui);
+        let native = ui.horizontal_wrapped(|ui| self.native_row(ui)).inner;
+        if !native {
+            Self::sound_row(ui);
+        }
         ui.add_space(4.0);
         self.header(ui, &mut action, &mut picked);
         ui.separator();
@@ -319,11 +574,10 @@ impl SpotifyBrowser {
     fn sound_row(ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| match spotify_audio::state() {
             SignIn::SignedIn { user } => {
-                let who = if user.is_empty() { String::new() } else { format!(" as {user}") };
-                if spotify_audio::cooling_down() {
-                    ui.weak(format!("Spotify can't be reached; songs play from YouTube for a few minutes (signed in{who})."));
-                } else {
-                    ui.weak(format!("Songs play from Spotify (signed in{who})."));
+                let refused = spotify_audio::keys_refused();
+                let line = ui.weak(spotify_audio::sound_line(&user, refused, spotify_audio::cooling_down()));
+                if refused {
+                    line.on_hover_text("Spotify is phasing out players built like playr; it is asked again after a day, or when you sign in again.");
                 }
                 if ui.small_button("Sign out").clicked() {
                     std::thread::spawn(spotify_audio::sign_out);

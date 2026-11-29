@@ -112,6 +112,92 @@ mod refusals {
     }
 }
 
+mod key_refusals {
+    use super::*;
+    use playr::spotify_audio::{KEYS_RECHECK, KEYS_REFUSED, key_refusal, keys_refusal_stands, sound_line};
+
+    const DAY: u64 = 24 * 60 * 60;
+    const WRITTEN: u64 = 1_700_000_000;
+
+    #[test]
+    fn a_refusal_is_rechecked_after_a_day() {
+        assert_eq!(KEYS_RECHECK, std::time::Duration::from_secs(DAY));
+    }
+
+    #[test]
+    fn a_refusal_stands_from_the_second_it_was_written_until_a_day_has_passed() {
+        let cases: [(&str, u64, u64, bool); 13] = [
+            ("the same second", WRITTEN, WRITTEN, true),
+            ("1 s later", WRITTEN, WRITTEN + 1, true),
+            ("a second short of a day", WRITTEN, WRITTEN + DAY - 1, true),
+            ("exactly a day", WRITTEN, WRITTEN + DAY, false),
+            ("a day and a second", WRITTEN, WRITTEN + DAY + 1, false),
+            ("ten years later", WRITTEN, WRITTEN + 3650 * DAY, false),
+            ("written 1 s in the future", WRITTEN, WRITTEN - 1, false),
+            ("written a day in the future", WRITTEN, WRITTEN - DAY, false),
+            ("both zero", 0, 0, true),
+            ("both the largest time", u64::MAX, u64::MAX, true),
+            ("a second before the largest time", u64::MAX - 1, u64::MAX, true),
+            ("written at zero, now the largest time", 0, u64::MAX, false),
+            ("written at the largest time, now zero", u64::MAX, 0, false),
+        ];
+        let mut bad = Vec::new();
+        for (case, written, now, expected) in cases {
+            let actual = std::panic::catch_unwind(|| keys_refusal_stands(written, now));
+            expect!(bad, matches!(actual, Ok(a) if a == expected), "{case}: keys_refusal_stands({written}, {now}) = {actual:?}, expected Ok({expected})");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn only_spotifys_unavailable_audio_key_error_is_a_key_refusal() {
+        // Messages as librespot words them: "<ErrorKind> { <AudioKeyError> }".
+        let cases: [(&str, bool, &str, bool); 9] = [
+            ("the refusal", true, "Service unavailable { audio key error }", true),
+            ("unavailable for another reason", true, "Service unavailable { Early EOF from proxy }", false),
+            ("unavailable, empty message", true, "", false),
+            ("unavailable, a key timeout", true, "Service unavailable { audio key response timeout }", false),
+            ("the refusal's words but aborted", false, "Operation aborted { audio key error }", false),
+            ("key timeout", false, "Operation aborted { audio key response timeout }", false),
+            ("channel dropped", false, "Operation aborted { other end of channel disconnected }", false),
+            ("sequence not pending", false, "Operation aborted { sequence 7 not pending }", false),
+            ("unexpected packet", false, "Not implemented { unexpected packet type 13 }", false),
+        ];
+        let mut bad = Vec::new();
+        for (case, unavailable, message, expected) in cases {
+            let actual = key_refusal(unavailable, message);
+            expect!(bad, actual == expected, "{case}: key_refusal({unavailable}, {message:?}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn the_windows_line_names_why_songs_leave_spotify_and_who_is_signed_in() {
+        let refused = format!("{KEYS_REFUSED}, so songs play from YouTube (signed in as ola-słuchaczka).");
+        let cases: [(&str, &str, bool, bool, String); 7] = [
+            ("keys refused", "ola-słuchaczka", true, false, refused.clone()),
+            ("keys refused while cooling down", "ola-słuchaczka", true, true, refused),
+            (
+                "cooling down",
+                "ola-słuchaczka",
+                false,
+                true,
+                "Spotify can't be reached; songs play from YouTube for a few minutes (signed in as ola-słuchaczka).".into(),
+            ),
+            ("neither", "ola-słuchaczka", false, false, "Songs play from Spotify (signed in as ola-słuchaczka).".into()),
+            ("keys refused, no user name", "", true, false, format!("{KEYS_REFUSED}, so songs play from YouTube (signed in).")),
+            ("cooling down, no user name", "", false, true, "Spotify can't be reached; songs play from YouTube for a few minutes (signed in).".into()),
+            ("neither, no user name", "", false, false, "Songs play from Spotify (signed in).".into()),
+        ];
+        let mut bad = Vec::new();
+        for (case, user, keys_refused, cooling_down, expected) in cases {
+            let actual = sound_line(user, keys_refused, cooling_down);
+            expect!(bad, actual == expected, "{case}: sound_line({user:?}, {keys_refused}, {cooling_down}) = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+}
+
 mod skipped {
     use super::*;
 
@@ -518,6 +604,159 @@ mod opening {
         sign_out();
         assert_eq!(readings(), (SignIn::SignedOut, false, false));
     }
+}
+
+#[cfg(windows)]
+mod keys_marker {
+    use super::*;
+    use playr::spotify_audio::keys_refused;
+
+    const MARKER: &str = "PLAYR_TEST_MARKER";
+    const HOUR: u64 = 60 * 60;
+    const DAY: u64 = 24 * HOUR;
+
+    fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+    }
+
+    /// `spotify/keys-refused` in the data folder of the child running in `dir`.
+    fn marker_in(dir: &Path) -> PathBuf {
+        dir.join("appdata").join("playr").join("spotify").join("keys-refused")
+    }
+
+    enum Marker {
+        Absent,
+        Text(String),
+        /// A folder where the file should be, so it cannot be read.
+        Folder,
+    }
+
+    /// Puts the marker the parent described in `PLAYR_TEST_MARKER` into the child's data folder.
+    fn place_marker() -> PathBuf {
+        let file = marker_in(&test_dir());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let wanted = std::env::var(MARKER).expect("PLAYR_TEST_MARKER");
+        if wanted == "folder" {
+            std::fs::create_dir_all(&file).unwrap();
+        } else if let Some(text) = wanted.strip_prefix("text:") {
+            std::fs::write(&file, text).unwrap();
+        }
+        file
+    }
+
+    /// The child's (keys refused, usable, signed in), as `"<bool> <bool> <bool>"` in `result.txt`.
+    fn write_readings() {
+        let line = format!("{} {} {}", keys_refused(), usable(), signed_in());
+        std::fs::write(test_dir().join("result.txt"), line).unwrap();
+    }
+
+    #[test]
+    fn a_marker_younger_than_a_day_refuses_keys_and_anything_else_is_ignored() {
+        let test = "keys_marker::a_marker_younger_than_a_day_refuses_keys_and_anything_else_is_ignored";
+        if is_child() {
+            if std::env::var_os("PLAYR_TEST_SIGNED_IN").is_some() {
+                save_credentials("klucz-tester");
+            }
+            place_marker();
+            write_readings();
+            return;
+        }
+        let now = now();
+        // (case, signed in, marker, expected keys_refused, usable, signed_in). The child starts
+        // a moment after `now` is taken, so the rows near the day's end keep a minute's margin
+        // on the side that time moves towards.
+        let cases: Vec<(&str, bool, Marker, bool, bool, bool)> = vec![
+            ("no marker", true, Marker::Absent, false, true, true),
+            ("written now", true, Marker::Text(now.to_string()), true, false, true),
+            ("written an hour ago", true, Marker::Text((now - HOUR).to_string()), true, false, true),
+            ("a minute short of a day old", true, Marker::Text((now - DAY + 60).to_string()), true, false, true),
+            ("exactly a day old", true, Marker::Text((now - DAY).to_string()), false, true, true),
+            ("25 hours old", true, Marker::Text((now - 25 * HOUR).to_string()), false, true, true),
+            ("an hour in the future", true, Marker::Text((now + HOUR).to_string()), false, true, true),
+            ("written now amid spaces and a line end", true, Marker::Text(format!("  {now}\r\n")), true, false, true),
+            ("letters", true, Marker::Text("abc".into()), false, true, true),
+            ("empty", true, Marker::Text(String::new()), false, true, true),
+            ("only spaces", true, Marker::Text("   ".into()), false, true, true),
+            ("negative", true, Marker::Text("-5".into()), false, true, true),
+            ("a fraction", true, Marker::Text(format!("{now}.5")), false, true, true),
+            ("a number followed by words", true, Marker::Text(format!("{now} refused")), false, true, true),
+            ("beyond the largest time", true, Marker::Text("99999999999999999999999".into()), false, true, true),
+            ("a folder in its place", true, Marker::Folder, false, true, true),
+            ("written now, not signed in", false, Marker::Text(now.to_string()), true, false, false),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, signed, marker, refused, usable, signed_in)) in cases.into_iter().enumerate() {
+            let dir = fresh_dir(&format!("keys_marker_{i}"));
+            let wanted = match marker {
+                Marker::Absent => "absent".to_string(),
+                Marker::Text(t) => format!("text:{t}"),
+                Marker::Folder => "folder".to_string(),
+            };
+            let mut env = vec![(MARKER, wanted)];
+            if signed {
+                env.push(("PLAYR_TEST_SIGNED_IN", "1".into()));
+            }
+            run_child(test, &dir, Some(&dir.join("appdata")), &env);
+            let actual = std::fs::read_to_string(dir.join("result.txt")).unwrap_or_default();
+            let expected = format!("{refused} {usable} {signed_in}");
+            expect!(bad, actual == expected, "{case}: (keys_refused, usable, signed_in) = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn signing_out_deletes_the_marker_and_lifts_the_refusal() {
+        let test = "keys_marker::signing_out_deletes_the_marker_and_lifts_the_refusal";
+        if !is_child() {
+            let dir = fresh_dir("keys_sign_out");
+            run_child(test, &dir, Some(&dir.join("appdata")), &[(MARKER, format!("text:{}", now()))]);
+            assert!(!marker_in(&dir).exists(), "the marker outlived the child's sign-out");
+            return;
+        }
+        save_credentials("klucz-tester");
+        let marker = place_marker();
+        let before = (keys_refused(), readings());
+
+        sign_out();
+        let after = (keys_refused(), readings(), marker.exists());
+
+        assert_eq!(before, (true, (SignIn::SignedIn { user: "klucz-tester".into() }, true, false)));
+        assert_eq!(after, (false, (SignIn::SignedOut, false, false), false));
+    }
+
+    #[test]
+    fn signing_out_without_a_marker_creates_none() {
+        let test = "keys_marker::signing_out_without_a_marker_creates_none";
+        if !is_child() {
+            let dir = fresh_dir("keys_sign_out_unmarked");
+            run_child(test, &dir, Some(&dir.join("appdata")), &[(MARKER, "absent".into())]);
+            return;
+        }
+        save_credentials("bez-znacznika");
+        let marker = place_marker();
+
+        sign_out();
+
+        assert_eq!((keys_refused(), marker.exists(), readings()), (false, false, (SignIn::SignedOut, false, false)));
+    }
+
+    #[test]
+    fn without_a_data_folder_keys_are_not_refused() {
+        let test = "keys_marker::without_a_data_folder_keys_are_not_refused";
+        if !is_child() {
+            let dir = fresh_dir("keys_no_data_folder");
+            run_child(test, &dir, None, &[]);
+            return;
+        }
+
+        assert_eq!((playr::youtube::data_dir(), keys_refused()), (None, false));
+    }
+}
+
+#[cfg(not(windows))]
+#[test]
+fn elsewhere_than_windows_keys_are_never_refused() {
+    assert!(!playr::spotify_audio::keys_refused(), "keys_refused() is true where Spotify's own sound does not exist");
 }
 
 #[cfg(not(windows))]

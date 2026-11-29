@@ -728,6 +728,66 @@ fn when_spotify_cannot_be_reached_a_track_plays_from_youtube_naming_why_and_the_
 
 #[test]
 #[cfg(windows)]
+fn while_spotify_refuses_keys_a_signed_in_list_plays_from_youtube_without_trying_spotify() {
+    let test = "while_spotify_refuses_keys_a_signed_in_list_plays_from_youtube_without_trying_spotify";
+    if !is_child() {
+        let dir = fresh_dir("spotify_keys_refused");
+        let (_server, mut env) = two_track_album(&dir);
+        env.push((playr::spotify_audio::PROXY_ENV, spotify_proxy(&dir, false)));
+        run_child(test, env);
+        return;
+    }
+    save_spotify_credentials();
+    let written = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - 600;
+    let marker = test_dir().join("appdata").join("playr").join("spotify").join("keys-refused");
+    std::fs::write(&marker, written.to_string()).unwrap();
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+    player.set_speed(2.0);
+
+    player.open(TWO_TRACK_ALBUM);
+    let fake = test_dir().join("fake");
+    let mut played: Vec<Status> = Vec::new();
+    let mut titles: Vec<String> = Vec::new();
+    let mut prefetched_during_the_first = false;
+    wait_for_status(&player, "the second entry to play", |s| {
+        if titles.last() != Some(&s.title) {
+            titles.push(s.title.clone());
+        }
+        if s.state == State::Playing && s.source == TWO_TRACK_ALBUM && played.last().map(|p| p.entry) != Some(s.entry) {
+            played.push(s.clone());
+        }
+        if s.state == State::Playing && s.entry == 0 && !prefetched_during_the_first {
+            prefetched_during_the_first = calls(&fake).contains(&search_call("Artist Two Title Two"));
+        }
+        s.state == State::Playing && s.entry == 1
+    });
+    player.stop();
+
+    let seen: Vec<(usize, &str, &str, usize)> = played.iter().map(|s| (s.entry, s.title.as_str(), s.info.as_str(), s.notes.len())).collect();
+    assert_eq!(
+        seen,
+        [
+            (0, "Title One — Artist One", "Spotify · Two Tracks · 1/2 · sound from YouTube", 0),
+            (1, "Title Two — Artist Two", "Spotify · Two Tracks · 2/2 · sound from YouTube", 0),
+        ]
+    );
+    let opening_from_spotify: Vec<&String> = titles.iter().filter(|t| t.contains("from Spotify")).collect();
+    assert_eq!(opening_from_spotify, Vec::<&String>::new());
+    assert_eq!(proxy_connections(), 0, "Spotify was tried while it refuses keys");
+    assert!(prefetched_during_the_first, "the second track was not looked up on YouTube while the first played");
+    let readings = (playr::spotify_audio::signed_in(), playr::spotify_audio::keys_refused(), playr::spotify_audio::usable());
+    assert_eq!(readings, (true, true, false));
+    assert_eq!(std::fs::read_to_string(&marker).ok(), Some(written.to_string()));
+    let calls = calls(&fake);
+    let searched = |query: &str| calls.iter().filter(|c| **c == search_call(query)).count();
+    assert_eq!((searched("Artist One Title One"), searched("Artist Two Title Two")), (1, 1), "{calls:#?}");
+    let asked = |id: &str| calls.iter().filter(|c| c.starts_with("-J ") && c.contains(id)).count();
+    assert_eq!((asked("EEEEEEEEEE5"), asked("FFFFFFFFFF6")), (1, 1), "{calls:#?}");
+}
+
+#[test]
+#[cfg(windows)]
 fn stopping_while_spotify_hangs_returns_at_once_without_asking_youtube() {
     let test = "stopping_while_spotify_hangs_returns_at_once_without_asking_youtube";
     if !is_child() {

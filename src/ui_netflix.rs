@@ -96,6 +96,8 @@ pub struct NetflixBrowser {
     focus_input: bool,
     scroll_top: bool,
     closed_at: Option<Instant>,
+    /// "Browse for cookies…" was clicked; the app opens the file dialog.
+    wants_cookies: bool,
 }
 
 impl Default for NetflixBrowser {
@@ -137,6 +139,7 @@ impl Default for NetflixBrowser {
             focus_input: false,
             scroll_top: false,
             closed_at: None,
+            wants_cookies: false,
         }
     }
 }
@@ -156,6 +159,21 @@ impl NetflixBrowser {
     fn close(&mut self) {
         self.open = false;
         self.closed_at = Some(Instant::now());
+    }
+
+    /// Whether "Browse for cookies…" was clicked since the last call.
+    pub fn take_wants_cookies(&mut self) -> bool {
+        std::mem::take(&mut self.wants_cookies)
+    }
+
+    fn cookies_current(&self) -> bool {
+        self.cookies.as_deref().is_some_and(|jar| netflix::has_current_cookies(jar, crate::cookies::now_unix()))
+    }
+
+    fn browse_button(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Browse for cookies…").on_hover_text("Choose a newer cookies.txt exported from the browser where you are signed in to netflix.com").clicked() {
+            self.wants_cookies = true;
+        }
     }
 
     /// Draws the window; a pick opens in the browser from here.
@@ -183,13 +201,13 @@ impl NetflixBrowser {
             self.series = None;
             self.error = None;
             self.loading = None;
-            if self.searching.is_some() && self.cookies.is_some() {
+            if self.searching.is_some() && self.cookies_current() {
                 self.reload(ctx);
             }
         }
         self.poll(ctx);
         self.thumbs.poll(ctx);
-        if self.pool.is_empty() && self.loading.is_none() && self.error.is_none() && self.cookies.is_some() && self.series.is_none() && self.searching.is_none() {
+        if self.pool.is_empty() && self.loading.is_none() && self.error.is_none() && self.cookies_current() && self.series.is_none() && self.searching.is_none() {
             self.reload(ctx);
         }
         let mut open = true;
@@ -309,7 +327,7 @@ impl NetflixBrowser {
         self.error = None;
         self.loading = None;
         self.scroll_top = true;
-        if self.cookies.is_none() {
+        if !self.cookies_current() {
             return;
         }
         if self.searching.is_some() {
@@ -546,6 +564,15 @@ impl NetflixBrowser {
             ui.add_space(20.0);
             ui.vertical_centered(|ui| {
                 ui.label("Netflix needs your browser's cookies: sign in to netflix.com in the browser, export the cookies (Netscape cookies.txt) and choose the file with 🍪.");
+                self.browse_button(ui);
+            });
+            return;
+        }
+        if !self.cookies_current() {
+            ui.add_space(20.0);
+            ui.vertical_centered(|ui| {
+                ui.label("The cookies file has no current Netflix cookies (they expired): sign in to netflix.com in the browser, export the cookies again and choose the new file.");
+                self.browse_button(ui);
             });
             return;
         }
@@ -674,8 +701,10 @@ impl NetflixBrowser {
         }
         if let Some(error) = self.error.clone() {
             ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-                if ui.button("Try again").clicked() {
+                ui.colored_label(ui.visuals().error_fg_color, &error);
+                if netflix::needs_new_cookies(&error) {
+                    self.browse_button(ui);
+                } else if ui.button("Try again").clicked() {
                     self.error = None;
                     if let Some(series) = self.series.take() {
                         self.open_series(ctx, series.title);

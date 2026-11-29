@@ -703,6 +703,18 @@ fn headers(url: &str, cookies: &CookieJar) -> Vec<(String, String)> {
 /// refuses it.
 static AUTH: Mutex<Option<String>> = Mutex::new(None);
 
+/// Whether an error means Netflix turned the cookies down (they expired, or the account
+/// signed out), so only another cookies file can help, not trying again.
+pub fn needs_new_cookies(error: &str) -> bool {
+    error.contains("fresh cookies file")
+}
+
+/// Whether `jar` still has a netflix.com cookie that has not expired at `now`: without one,
+/// Netflix answers every request with its sign-in page.
+pub fn has_current_cookies(jar: &CookieJar, now: u64) -> bool {
+    jar.header_for(&format!("{WEB_URL}/browse"), now).is_some()
+}
+
 /// Forgets the signed-in session, for when another cookies file (maybe another account) is
 /// chosen.
 pub fn forget_session() {
