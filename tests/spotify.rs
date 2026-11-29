@@ -164,6 +164,89 @@ mod embed_page {
     }
 }
 
+mod track_sound {
+    use super::*;
+
+    const SONG_A: &str = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
+    const SONG_C: &str = "spotify:track:0VjIjW4GlUZAMYd2vXMi3b";
+    const SONG_E: &str = "spotify:track:7ouMYWpwJ422jRcDASZB7P";
+
+    fn heard(title: &str, subtitle: &str, duration: Option<f64>, audio: Option<&str>) -> Entry {
+        Entry { title: title.into(), subtitle: subtitle.into(), duration, audio: audio.map(str::to_string) }
+    }
+
+    #[test]
+    fn each_listed_track_carries_its_own_track_uri_and_tracks_without_one_carry_none() {
+        let entity = json!({
+            "name": "Mixed Bag",
+            "trackList": [
+                { "title": "Song A", "subtitle": "Artist A", "duration": 215_000, "uri": SONG_A },
+                { "title": "Song B", "subtitle": "Artist B", "duration": 61_000 },
+                { "title": "Song C", "artists": [{ "name": "P" }, { "name": "Q" }], "duration": 2_500, "uri": SONG_C },
+                { "subtitle": "an untitled track", "uri": "spotify:track:1111111111111111111111" },
+                { "title": "Song E", "subtitle": "Artist E", "uri": SONG_E },
+            ],
+        });
+
+        let list = parse_embed(&page(Some(entity))).expect("parse");
+
+        assert_eq!(
+            list,
+            Playlist {
+                name: "Mixed Bag".into(),
+                entries: vec![
+                    heard("Song A", "Artist A", Some(215.0), Some(SONG_A)),
+                    heard("Song B", "Artist B", Some(61.0), None),
+                    heard("Song C", "P, Q", Some(2.5), Some(SONG_C)),
+                    heard("Song E", "Artist E", None, Some(SONG_E)),
+                ],
+                start: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn a_listed_entry_whose_uri_is_not_a_track_uri_carries_none() {
+        let cases = [
+            ("episode", json!("spotify:episode:37i9dQZF1DXcBWIGoYBM5M")),
+            ("album", json!("spotify:album:37i9dQZF1DXcBWIGoYBM5M")),
+            ("id of 21 characters", json!("spotify:track:4uLU6hMCjMI75M1A2tKUQ")),
+            ("id of 23 characters", json!("spotify:track:4uLU6hMCjMI75M1A2tKUQCx")),
+            ("dash in the id", json!("spotify:track:4uLU6hMCjMI75M1A2tKU-C")),
+            ("web link", json!("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC")),
+            ("empty", json!("")),
+            ("a number", json!(4_242)),
+            ("null", Value::Null),
+        ];
+        let mut bad = Vec::new();
+        for (case, uri) in cases {
+            let entity = json!({ "name": "One", "trackList": [{ "title": "Song F", "subtitle": "Artist F", "duration": 99_000, "uri": uri }] });
+            let actual = parse_embed(&page(Some(entity)));
+            let expected = Playlist { name: "One".into(), entries: vec![heard("Song F", "Artist F", Some(99.0), None)], start: 0 };
+            expect!(bad, actual == Ok(expected.clone()), "{case}: {actual:?}\n    expected {expected:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_single_track_page_is_a_list_of_one_carrying_the_tracks_uri() {
+        let entity = json!({ "type": "track", "name": "Jóga", "uri": SONG_C, "subtitle": "Björk", "duration": 305_000 });
+
+        let list = parse_embed(&page(Some(entity))).expect("parse");
+
+        assert_eq!(list, Playlist { name: "Jóga".into(), entries: vec![heard("Jóga", "Björk", Some(305.0), Some(SONG_C))], start: 0 });
+    }
+
+    #[test]
+    fn a_single_episode_page_with_an_episode_uri_carries_no_sound_address() {
+        let entity = json!({ "type": "episode", "title": "Episode 8", "subtitle": "The Show", "uri": "spotify:episode:5ZjE9Y6V2k4qkcRqNfFm1X", "duration": 1_800_250 });
+
+        let list = parse_embed(&page(Some(entity))).expect("parse");
+
+        assert_eq!(list, Playlist { name: "Episode 8".into(), entries: vec![heard("Episode 8", "The Show", Some(1800.25), None)], start: 0 });
+    }
+}
+
 #[test]
 fn entry_query_and_label_put_artist_and_title_together() {
     let song = entry("Jóga", "Björk", Some(305.0));

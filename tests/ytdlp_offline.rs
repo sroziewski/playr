@@ -605,6 +605,210 @@ fn the_next_spotify_entry_plays_from_its_prefetched_lookup_without_asking_ytdlp_
     assert_eq!(calls.iter().filter(|c| c.starts_with("-J ") && c.contains("AAAAAAAAAA1")).count(), 1, "{calls:#?}");
 }
 
+const TWO_TRACK_URIS: [&str; 2] = ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:track:0VjIjW4GlUZAMYd2vXMi3b"];
+const TWO_TRACK_ALBUM: &str = "https://open.spotify.com/album/3PdmdWWClhyLiIkK1fZeuV";
+
+/// The server of an album embed "Two Tracks" whose entries carry [`TWO_TRACK_URIS`], and a
+/// child environment whose fake yt-dlp finds both songs (`EEEEEEEEEE5`, `FFFFFFFFFF6`).
+#[cfg(any(windows, target_os = "linux"))]
+fn two_track_album(dir: &Path) -> (RangeServer, Vec<(&'static str, OsString)>) {
+    let tracks: Vec<serde_json::Value> = [("One", TWO_TRACK_URIS[0]), ("Two", TWO_TRACK_URIS[1])]
+        .iter()
+        .map(|(n, uri)| serde_json::json!({ "title": format!("Title {n}"), "subtitle": format!("Artist {n}"), "duration": 12_000, "uri": uri }))
+        .collect();
+    let data = serde_json::json!({ "props": { "pageProps": { "state": { "data": { "entity": { "name": "Two Tracks", "trackList": tracks } } } } } });
+    let page = format!("<html><body><script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script></body></html>");
+    let server = RangeServer::start(vec![
+        ("/embed/album/3PdmdWWClhyLiIkK1fZeuV", Mode::IgnoresRange, page.into_bytes()),
+        ("/a.m4a", Mode::Ranged, fixture_bytes("dash_audio.m4a")),
+    ]);
+    let found = |id: &str| serde_json::json!([{ "id": id, "duration": 12.0 }]);
+    let script = serde_json::json!({
+        "search": { "Artist One Title One": found("EEEEEEEEEE5"), "Artist Two Title Two": found("FFFFFFFFFF6") },
+        "videos": {
+            "EEEEEEEEEE5": sound_only_info("EEEEEEEEEE5", &server.url("/a.m4a")),
+            "FFFFFFFFFF6": sound_only_info("FFFFFFFFFF6", &server.url("/a.m4a")),
+        },
+    });
+    let mut env = private_env(dir);
+    env.push(("PLAYR_YTDLP", install_exe_fake(&dir.join("fake"), &script).into_os_string()));
+    env.push((playr::spotify::EMBED_ENV, OsString::from(server.url("/embed"))));
+    (server, env)
+}
+
+/// A stand-in for the proxy Spotify's traffic goes through (`PLAYR_SPOTIFY_PROXY`), run by the
+/// parent test process. It appends a line to `proxy.log` in `dir` for every connection, then
+/// either closes it at once (`hold == false`: every connect fails) or keeps it open without
+/// ever answering (`hold == true`: every connect hangs).
+#[cfg(windows)]
+fn spotify_proxy(dir: &Path, hold: bool) -> OsString {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the proxy");
+    let port = listener.local_addr().unwrap().port();
+    let log = dir.join("proxy.log");
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&log).unwrap();
+            writeln!(file, "connection").unwrap();
+            if hold {
+                held.push(stream);
+            }
+        }
+    });
+    OsString::from(format!("http://127.0.0.1:{port}"))
+}
+
+#[cfg(windows)]
+fn proxy_connections() -> usize {
+    std::fs::read_to_string(test_dir().join("proxy.log")).unwrap_or_default().lines().count()
+}
+
+/// Saves librespot's credentials file in the child's private data folder, so the child is
+/// signed in to Spotify (auth_type 1 is stored Spotify credentials, auth_data is base64).
+#[cfg(windows)]
+fn save_spotify_credentials() {
+    let dir = test_dir().join("appdata").join("playr").join("spotify");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("credentials.json"), r#"{"username":"lista-tester","auth_type":1,"auth_data":"c2VjcmV0LWJsb2I="}"#).unwrap();
+}
+
+#[test]
+#[cfg(windows)]
+fn when_spotify_cannot_be_reached_a_track_plays_from_youtube_naming_why_and_the_next_skips_spotify() {
+    let test = "when_spotify_cannot_be_reached_a_track_plays_from_youtube_naming_why_and_the_next_skips_spotify";
+    if !is_child() {
+        let dir = fresh_dir("spotify_unreachable");
+        let (_server, mut env) = two_track_album(&dir);
+        env.push((playr::spotify_audio::PROXY_ENV, spotify_proxy(&dir, false)));
+        run_child(test, env);
+        return;
+    }
+    save_spotify_credentials();
+    let usable_before = playr::spotify_audio::usable();
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+    player.set_speed(2.0);
+
+    player.open(TWO_TRACK_ALBUM);
+    let fake = test_dir().join("fake");
+    let mut played: Vec<(Status, usize)> = Vec::new();
+    let mut prefetched_during_the_first = false;
+    wait_for_status(&player, "the second entry to play", |s| {
+        if s.state == State::Playing && s.source == TWO_TRACK_ALBUM && played.last().map(|(p, _)| p.entry) != Some(s.entry) {
+            played.push((s.clone(), proxy_connections()));
+        }
+        if s.state == State::Playing && s.entry == 0 && !prefetched_during_the_first {
+            prefetched_during_the_first = calls(&fake).contains(&search_call("Artist Two Title Two"));
+        }
+        s.state == State::Playing && s.entry == 1
+    });
+    player.stop();
+
+    assert!(usable_before, "the saved credentials did not make Spotify usable");
+    assert_eq!(played.len(), 2, "{played:#?}");
+    let (first, connections_by_the_first) = &played[0];
+    let (second, connections_by_the_second) = &played[1];
+    // The reason ends with librespot's own error text, which playr does not choose.
+    let why_prefix = "Spotify · Two Tracks · 1/2 · sound from YouTube (Spotify: could not connect (";
+    assert!(first.info.starts_with(why_prefix) && first.info.ends_with("))"), "{}", first.info);
+    assert_eq!((first.entry, first.title.as_str(), first.notes.len()), (0, "Title One — Artist One", 0));
+    assert_eq!(
+        (second.entry, second.title.as_str(), second.info.as_str(), second.notes.len()),
+        (1, "Title Two — Artist Two", "Spotify · Two Tracks · 2/2 · sound from YouTube", 0)
+    );
+    assert!(*connections_by_the_first > 0, "Spotify was never tried");
+    assert_eq!(connections_by_the_second, connections_by_the_first, "the second track tried Spotify again");
+    assert!(prefetched_during_the_first, "the second track was not looked up on YouTube while the first played");
+    assert_eq!((playr::spotify_audio::signed_in(), playr::spotify_audio::usable()), (true, false));
+    let calls = calls(&fake);
+    let searched = |query: &str| calls.iter().filter(|c| **c == search_call(query)).count();
+    assert_eq!((searched("Artist One Title One"), searched("Artist Two Title Two")), (1, 1), "{calls:#?}");
+}
+
+#[test]
+#[cfg(windows)]
+fn stopping_while_spotify_hangs_returns_at_once_without_asking_youtube() {
+    let test = "stopping_while_spotify_hangs_returns_at_once_without_asking_youtube";
+    if !is_child() {
+        let dir = fresh_dir("spotify_hangs");
+        let (_server, mut env) = two_track_album(&dir);
+        env.push((playr::spotify_audio::PROXY_ENV, spotify_proxy(&dir, true)));
+        run_child(test, env);
+        return;
+    }
+    save_spotify_credentials();
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+
+    player.open(TWO_TRACK_ALBUM);
+    wait_for_status(&player, "Spotify to be tried", |s| {
+        assert!(s.state != State::Playing, "played before Spotify was tried: {s:?}");
+        proxy_connections() > 0
+    });
+    let stopped_at = Instant::now();
+    player.stop();
+    let idle = wait_for_status(&player, "the stop", |s| s.state == State::Idle && s.source.is_empty());
+    let took = stopped_at.elapsed();
+    drop(player);
+
+    // Without the stop, the connect would wait for its 25 s timeout (5 s for each try).
+    assert!(took < Duration::from_secs(3), "the stop took {took:?}");
+    assert_eq!((idle.entry, idle.notes.len()), (0, 0));
+    // A stopped connect says nothing about Spotify being reachable: no cool-down.
+    assert_eq!((playr::spotify_audio::usable(), playr::spotify_audio::cooling_down()), (true, false));
+    let searches: Vec<String> = calls(&test_dir().join("fake")).into_iter().filter(|c| c.contains("ytsearch5:")).collect();
+    assert_eq!(searches, Vec::<String>::new());
+}
+
+#[test]
+#[cfg(any(windows, target_os = "linux"))]
+fn spotify_tracks_with_track_uris_play_from_youtube_and_prefetch_it_when_not_signed_in_to_spotify() {
+    let list = "https://open.spotify.com/album/3PdmdWWClhyLiIkK1fZeuV";
+    let test = "spotify_tracks_with_track_uris_play_from_youtube_and_prefetch_it_when_not_signed_in_to_spotify";
+    let uris = TWO_TRACK_URIS;
+    if !is_child() {
+        let (_server, env) = two_track_album(&fresh_dir("spotify_track_uris"));
+        run_child(test, env);
+        return;
+    }
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+    player.set_speed(2.0);
+
+    player.open(list);
+    let mut played: Vec<Status> = Vec::new();
+    let fake = test_dir().join("fake");
+    let mut prefetched_during_the_first = false;
+    wait_for_status(&player, "the second entry to play", |s| {
+        if s.state == State::Playing && s.source == list && played.last().map(|p| p.entry) != Some(s.entry) {
+            played.push(s.clone());
+        }
+        if s.state == State::Playing && s.entry == 0 && !prefetched_during_the_first {
+            prefetched_during_the_first = calls(&fake).contains(&search_call("Artist Two Title Two"));
+        }
+        s.state == State::Playing && s.entry == 1
+    });
+    player.stop();
+
+    assert!(prefetched_during_the_first, "the second track was not looked up on YouTube while the first played");
+    let seen: Vec<(usize, &str, &str, usize)> = played.iter().map(|s| (s.entry, s.title.as_str(), s.info.as_str(), s.notes.len())).collect();
+    assert_eq!(
+        seen,
+        [
+            (0, "Title One — Artist One", "Spotify · Two Tracks · 1/2 · sound from YouTube", 0),
+            (1, "Title Two — Artist Two", "Spotify · Two Tracks · 2/2 · sound from YouTube", 0),
+        ]
+    );
+    let sounds: Option<Vec<Option<String>>> = played[1].playlist.as_ref().map(|p| p.entries.iter().map(|e| e.audio.clone()).collect());
+    assert_eq!(sounds, Some(uris.iter().map(|u| Some(u.to_string())).collect()));
+    let calls = calls(&fake);
+    let searched = |query: &str| calls.iter().filter(|c| **c == search_call(query)).count();
+    assert_eq!((searched("Artist One Title One"), searched("Artist Two Title Two")), (1, 1), "{calls:#?}");
+    let asked = |id: &str| calls.iter().filter(|c| c.starts_with("-J ") && c.contains(id)).count();
+    assert_eq!((asked("EEEEEEEEEE5"), asked("FFFFFFFFFF6")), (1, 1), "{calls:#?}");
+}
+
 #[test]
 #[cfg(any(windows, target_os = "linux"))]
 fn a_spotify_list_plays_on_to_the_next_entry_and_skips_one_youtube_refuses_with_a_note() {
@@ -826,6 +1030,53 @@ fn a_spotify_show_plays_its_feed_episodes_in_order_seekably_without_ytdlp_or_coo
         ]
     );
     assert_eq!(played[1].notes, Vec::<String>::new());
+}
+
+#[test]
+#[cfg(windows)]
+fn signed_in_to_spotify_a_shows_feed_episodes_never_try_spotify() {
+    let test = "signed_in_to_spotify_a_shows_feed_episodes_never_try_spotify";
+    let show = "https://open.spotify.com/show/033OZDMSatg3WCetEI9bge";
+    if !is_child() {
+        let dir = fresh_dir("podcast_signed_in");
+        let site = PodcastSite::start("/embed/show/033OZDMSatg3WCetEI9bge", episode_embed_page("Kołysanka", PODCAST_SHOW, 4_000), PODCAST_SHOW);
+        let mut env = site.env(&dir, &serde_json::json!({}));
+        env.push((playr::spotify_audio::PROXY_ENV, spotify_proxy(&dir, false)));
+        run_child(test, env);
+        assert_eq!(calls(&dir.join("fake")), Vec::<String>::new());
+        return;
+    }
+    save_spotify_credentials();
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+    player.set_speed(2.0);
+
+    player.open(show);
+    let mut titles: Vec<String> = Vec::new();
+    let mut played: Vec<Status> = Vec::new();
+    wait_for_status(&player, "the second episode to play", |s| {
+        if titles.last() != Some(&s.title) {
+            titles.push(s.title.clone());
+        }
+        if s.state == State::Playing && s.source == show && played.last().map(|p| p.entry) != Some(s.entry) {
+            played.push(s.clone());
+        }
+        s.state == State::Playing && s.entry == 1
+    });
+    player.stop();
+
+    let from_spotify: Vec<&String> = titles.iter().filter(|t| t.contains("from Spotify")).collect();
+    assert_eq!(from_spotify, Vec::<&String>::new());
+    let seen: Vec<(usize, &str)> = played.iter().map(|s| (s.entry, s.info.as_str())).collect();
+    assert_eq!(
+        seen,
+        [
+            (0, "Spotify · Zosia Cebulka - bajki do snu i zabawy · 1/3 · podcast feed"),
+            (1, "Spotify · Zosia Cebulka - bajki do snu i zabawy · 2/3 · podcast feed"),
+        ]
+    );
+    assert_eq!(proxy_connections(), 0, "Spotify was tried for a podcast episode");
+    assert_eq!((playr::spotify_audio::usable(), playr::spotify_audio::cooling_down()), (true, false));
 }
 
 #[test]

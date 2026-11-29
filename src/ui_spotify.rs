@@ -16,6 +16,7 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Key, RichText, S
 use crate::browse::{self, Arrival, Back, RequestOf};
 use crate::cookies::CookieJar;
 use crate::media::format_time;
+use crate::spotify_audio::{self, SignIn};
 use crate::spotify_browse::{self, Channel, Filter, Item, Kind, Listing, Nav, Query, Recent};
 use crate::ui_thumbs::{Thumb, Thumbs};
 use crate::controls::{self, MARKS_WIDTH};
@@ -239,6 +240,7 @@ impl SpotifyBrowser {
                 }
             }
         });
+        Self::sound_row(ui);
         ui.add_space(4.0);
         self.header(ui, &mut action, &mut picked);
         ui.separator();
@@ -311,6 +313,49 @@ impl SpotifyBrowser {
         });
         self.act(&ctx, action);
         picked
+    }
+
+    /// Where songs' sound comes from, and the Spotify sign-in that changes it.
+    fn sound_row(ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| match spotify_audio::state() {
+            SignIn::SignedIn { user } => {
+                let who = if user.is_empty() { String::new() } else { format!(" as {user}") };
+                if spotify_audio::cooling_down() {
+                    ui.weak(format!("Spotify can't be reached; songs play from YouTube for a few minutes (signed in{who})."));
+                } else {
+                    ui.weak(format!("Songs play from Spotify (signed in{who})."));
+                }
+                if ui.small_button("Sign out").clicked() {
+                    std::thread::spawn(spotify_audio::sign_out);
+                }
+            }
+            SignIn::Waiting => {
+                ui.spinner();
+                ui.weak("Finish signing in to Spotify in your browser…");
+                if ui.small_button("Cancel").clicked() {
+                    std::thread::spawn(spotify_audio::cancel_sign_in);
+                }
+            }
+            SignIn::Unavailable => {
+                ui.weak("Songs play from YouTube (Spotify's own sound needs Windows).");
+            }
+            other => {
+                if let SignIn::Failed(e) = &other {
+                    ui.colored_label(ui.visuals().warn_fg_color, format!("Spotify: {e}"));
+                }
+                ui.weak("Songs play from YouTube.");
+                let button = ui
+                    .small_button("Sign in to Spotify")
+                    .on_hover_text("Play songs with Spotify's own sound. Needs Spotify Premium; opens Spotify's login in your browser.");
+                if button.clicked() {
+                    let ctx = ui.ctx().clone();
+                    std::thread::spawn(move || {
+                        let _ = spotify_audio::sign_in();
+                        ctx.request_repaint();
+                    });
+                }
+            }
+        });
     }
 
     fn header(&mut self, ui: &mut egui::Ui, action: &mut Option<Action>, picked: &mut Option<String>) {

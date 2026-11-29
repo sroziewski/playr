@@ -2,3 +2,8 @@
 # Visual C++ redistributable: one file, no DLLs to ship.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# librespot-core (vendored inside this repository) stamps its build with git data through
+# vergen; without this its build script reads playr's own git and reruns after every commit.
+[env]
+VERGEN_IDEMPOTENT = "1"

@@ -147,7 +147,8 @@ fn entry(v: &Value) -> Option<Entry> {
         })
         .unwrap_or_default();
     let duration = v.get("duration").and_then(Value::as_f64).filter(|d| *d > 0.0).map(|ms| ms / 1000.0);
-    Some(Entry { title, subtitle, duration, audio: None })
+    let audio = text(v, "uri").filter(|u| crate::spotify_audio::is_track_uri(u));
+    Some(Entry { title, subtitle, duration, audio })
 }
 
 /// Reads the list out of a Spotify embed page (the JSON its `__NEXT_DATA__` script carries).

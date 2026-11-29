@@ -37,6 +37,15 @@ zune-jpeg = "0.5.15"
 ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
 
 [target.'cfg(windows)'.dependencies]
+# Spotify's own audio (Premium accounts): sign-in, track keys and the encrypted Ogg Vorbis files;
+# playback stays playr's. Windows only: there librespot can use the system TLS (SChannel), while
+# elsewhere its only TLS choices are OpenSSL or rustls on ring, both C.
+librespot-audio = { version = "0.8.0", default-features = false, features = ["native-tls"] }
+librespot-core = { version = "0.8.0", default-features = false, features = ["native-tls"] }
+librespot-metadata = { version = "0.8.0", default-features = false, features = ["native-tls"] }
+librespot-oauth = { version = "0.8.0", default-features = false, features = ["native-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
+url = "2"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 # The notification-area icon of "To tray" (no default features: those are Linux GTK).
 tray-icon = { version = "0.27.0", default-features = false }
@@ -47,6 +56,9 @@ tray-icon = { version = "0.27.0", default-features = false }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_System_Threading"] }
 
 [build-dependencies]
+# Not used by build.rs: holds librespot-core's build script on the vergen its vergen-gitcl 1.0
+# was made for (vergen 9.1 moved to an incompatible vergen-lib and breaks that build).
+vergen = { version = "=9.0.6", default-features = false }
 # Embeds assets/playr.ico into playr.exe; does nothing when the target is not Windows.
 embed-resource = "3.0.12"
 
@@ -59,3 +71,8 @@ opt-level = 3
 opt-level = 3
 lto = "thin"
 strip = true
+
+# librespot-core 0.8.0 with one change: it ends the whole process (`exit(1)`) when the account
+# signed in is not Premium; here it only logs that, and spotify_audio checks the account type.
+[patch.crates-io]
+librespot-core = { path = "vendor/librespot-core" }

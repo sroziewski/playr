@@ -26,6 +26,7 @@ use crate::podcast;
 use crate::resume::{self, clamp_and_filter, ResumeStore};
 use crate::sites::{self, Page};
 use crate::spotify::{self, Playlist};
+use crate::spotify_audio;
 use crate::vdec::{self, VideoDecoder};
 use crate::youtube::{self, Choice, Video};
 
@@ -792,7 +793,11 @@ fn resolve_list(
 }
 
 fn prefetch_entry(shared: &Arc<Shared>, target: String, list: Arc<Playlist>, index: usize, abort: Arc<AtomicBool>) {
-    let Some(item) = list.entries.get(index).cloned().filter(|e| e.audio.is_none()) else { return };
+    let from_youtube = |e: &spotify::Entry| match e.audio.as_deref() {
+        None => true,
+        Some(a) => spotify_audio::is_track_uri(a) && !spotify_audio::usable(),
+    };
+    let Some(item) = list.entries.get(index).cloned().filter(from_youtube) else { return };
     let shared = shared.clone();
     std::thread::spawn(move || {
         let quiet = |_: &str| {};
@@ -1033,13 +1038,20 @@ impl Session {
         let mut stream_finite = None;
         let mut page_info: Option<Arc<Page>> = None;
         let mut unencrypted = false;
+        let mut spotify_sound = false;
+        let mut spotify_failure = None;
         let mut demux: Box<dyn Demuxer> = if let Some(list) = list {
             let index = entry.unwrap_or(list.start).min(list.entries.len().saturating_sub(1));
             let item = list.entries.get(index).cloned().ok_or("this list is empty")?;
+            let spotify_track = item.audio.as_deref().is_some_and(spotify_audio::is_track_uri);
+            let from_spotify = spotify_track && spotify_audio::usable();
+            let finding = format!("Finding \u{201c}{}\u{201d} on YouTube…", item.label());
             shared.update_status(|st| {
                 st.title = match item.audio {
+                    _ if from_spotify => format!("Opening \u{201c}{}\u{201d} from Spotify…", item.label()),
+                    _ if spotify_track => finding.clone(),
                     Some(_) => format!("Opening \u{201c}{}\u{201d}…", item.label()),
-                    None => format!("Finding \u{201c}{}\u{201d} on YouTube…", item.label()),
+                    None => finding.clone(),
                 };
                 st.playlist = Some(list.clone());
                 st.entry = index;
@@ -1051,7 +1063,34 @@ impl Session {
                 .take()
                 .filter(|(url, i, at, _)| *url == target && *i == index && at.elapsed() < YOUTUBE_CACHE_FOR)
                 .map(|(_, _, _, video)| video);
+            let from_youtube = || -> Result<Box<dyn Demuxer>, String> {
+                let video = match prefetched {
+                    Some(video) => video,
+                    None => {
+                        let progress = |message: &str| shared.update_status(|st| st.title = message.to_string());
+                        let found = youtube::search(&item.queries(), item.duration, &abort, &progress)?;
+                        resolve_youtube(shared, &found, &abort)?
+                    }
+                };
+                Ok(youtube::open(&video, &Choice::default(), true, abort.clone())?.demuxer)
+            };
             let demuxer = match &item.audio {
+                Some(uri) if spotify_track => match from_spotify.then(|| spotify_audio::open(uri, &abort)) {
+                    Some(Ok(demuxer)) => {
+                        spotify_sound = true;
+                        demuxer
+                    }
+                    failed => {
+                        if abort.load(Ordering::Relaxed) {
+                            return Err("stopped".into());
+                        }
+                        if let Some(Err(e)) = failed {
+                            spotify_failure = Some(e);
+                            shared.update_status(|st| st.title = finding.clone());
+                        }
+                        from_youtube()?
+                    }
+                },
                 Some(link) if youtube::is_youtube_url(link) => {
                     let video = resolve_youtube(shared, link, &abort)?;
                     let opened =
@@ -1077,17 +1116,7 @@ impl Session {
                     opened.demuxer
                 }
                 Some(path) => demux::open_path(Path::new(path))?,
-                None => {
-                    let video = match prefetched {
-                        Some(video) => video,
-                        None => {
-                            let progress = |message: &str| shared.update_status(|st| st.title = message.to_string());
-                            let found = youtube::search(&item.queries(), item.duration, &abort, &progress)?;
-                            resolve_youtube(shared, &found, &abort)?
-                        }
-                    };
-                    youtube::open(&video, &Choice::default(), true, abort.clone())?.demuxer
-                }
+                None => from_youtube()?,
             };
             title = video_info.as_ref().map_or_else(|| item.label(), |v| v.title.clone());
             finite = stream_finite.unwrap_or(true);
@@ -1210,7 +1239,12 @@ impl Session {
         if let Some((list, index)) = &playlist {
             let at = format!("{} · {}/{}", list.name, index + 1, list.entries.len());
             summary = if spotify::is_spotify_url(&target) {
-                let from = if list.entries[*index].audio.is_some() { "podcast feed" } else { "sound from YouTube" };
+                let from = match (&spotify_failure, list.entries[*index].audio.as_deref()) {
+                    _ if spotify_sound => "sound from Spotify".to_string(),
+                    (Some(why), _) => format!("sound from YouTube (Spotify: {why})"),
+                    (None, Some(a)) if !spotify_audio::is_track_uri(a) => "podcast feed".to_string(),
+                    _ => "sound from YouTube".to_string(),
+                };
                 format!("Spotify · {at} · {from}")
             } else if video_info.is_some() {
                 format!("{summary} · playlist {at}")

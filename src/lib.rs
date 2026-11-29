@@ -30,6 +30,7 @@ pub mod netflix;
 pub mod resume;
 pub mod sites;
 pub mod spotify;
+pub mod spotify_audio;
 pub mod spotify_browse;
 pub mod stretch;
 pub mod subtitles;
