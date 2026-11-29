@@ -1246,6 +1246,34 @@ mod player {
         assert_eq!(seen(&from_url), expected, "from the address");
         assert_eq!(seen(&from_file), expected, "from the file");
     }
+
+    #[test]
+    fn audio_only_leaves_the_picture_out_of_a_recording_but_not_out_of_a_live_stream() {
+        // The live playlist never ends: it lists segments 0-5 on every reload, without ENDLIST.
+        let mut routes = vec![dynamic("/live/index.m3u8", PLAYLIST, Box::new(|_| media_playlist(0, 0..=5, false)))];
+        routes.extend(fixture_dir("ts", "live").into_iter().filter(|r| !r.path.ends_with(".m3u8")));
+        routes.extend(fixture_dir("ts", "vod"));
+        let server = HlsServer::start(routes);
+        let (player, _device) = start();
+        player.set_audio_only(true);
+
+        let recording = open_and_wait(&player, &server.url("/vod/index.m3u8"));
+        player.stop();
+        let live = open_and_wait(&player, &server.url("/live/index.m3u8"));
+        player.stop();
+
+        assert!(player.shared.audio_only());
+        assert_eq!(
+            (recording.state, recording.live, recording.video, recording.has_audio),
+            (State::Playing, false, None, true),
+            "the recording plays sound only: {recording:?}"
+        );
+        assert_eq!(
+            (live.state, live.live, live.video, live.has_audio),
+            (State::Playing, true, Some((160, 120)), true),
+            "the live stream keeps its picture: {live:?}"
+        );
+    }
 }
 
 /// Server paths that were asked for and lie outside `under`.

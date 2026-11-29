@@ -25,6 +25,9 @@ use crate::radio::{self, Station};
 use crate::subtitles::Subtitles;
 use crate::spotify_browse;
 use crate::ui_browse::Browser;
+use crate::library::{Library, List};
+use crate::ui_library::LibraryWindow;
+use crate::ui_netflix::NetflixBrowser;
 use crate::ui_spotify::SpotifyBrowser;
 use crate::video_gl::VideoRenderer;
 use crate::youtube::{self, Caption, CaptionKind, Choice, Video};
@@ -65,6 +68,11 @@ pub struct App {
     bitrate_shown: Option<bitrate::Display>,
     browser: Browser,
     spotify: SpotifyBrowser,
+    netflix: NetflixBrowser,
+    library: Library,
+    library_window: LibraryWindow,
+    /// The source that was seen ending, so it leaves watch later once.
+    ended_seen: Option<String>,
     tray: crate::tray::Tray,
 }
 
@@ -79,7 +87,7 @@ struct Captions {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<String>) -> Self {
         let ctx = cc.egui_ctx.clone();
-        let player = Player::with_history(Box::new(move || ctx.request_repaint()), history::default_path());
+        let player = Player::with_files(Box::new(move || ctx.request_repaint()), history::default_path(), crate::resume::default_path());
         if let Some(saved) = cookies::saved_path() {
             let _ = player.set_cookies(Some(saved));
         }
@@ -118,6 +126,10 @@ impl App {
             bitrate_shown: None,
             browser: Browser::default(),
             spotify: SpotifyBrowser::default(),
+            netflix: NetflixBrowser::default(),
+            library: crate::library::default_path().map_or_else(Library::in_memory, |p| Library::open(&p)),
+            library_window: LibraryWindow::default(),
+            ended_seen: None,
             tray,
         };
         if let Some(target) = initial {
@@ -364,7 +376,7 @@ impl App {
         }
         // The YouTube window owns the keys while open: Escape closes it, Space presses its
         // focused button.
-        if self.browser.open || self.spotify.open {
+        if self.browser.open || self.spotify.open || self.netflix.open || self.library_window.open {
             return;
         }
         let keys: Vec<Key> = ctx.input(|i| {
@@ -394,6 +406,13 @@ impl App {
                 Shortcut::OpenUrl => self.url_open = true,
                 Shortcut::OpenYouTube => self.browser.show_window(),
                 Shortcut::OpenSpotify => self.spotify.show_window(),
+                Shortcut::OpenNetflix => self.netflix.show_window(),
+                Shortcut::OpenLibrary => self.library_window.show_window(List::Favourites),
+                Shortcut::FromStart if status.seekable => {
+                    self.player.seek(0.0);
+                    self.show_osd("From the start");
+                }
+                Shortcut::FromStart => {}
                 Shortcut::ToggleFullscreen => Self::toggle_fullscreen(ctx),
                 Shortcut::LeaveFullscreen => {
                     if ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)) {
@@ -413,7 +432,7 @@ impl App {
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
         let response = ui.interact(rect, ui.scope_id().with("stage"), egui::Sense::click());
-        let dialog = self.url_open || self.browser.open || self.browser.just_closed() || self.spotify.open || self.spotify.just_closed();
+        let dialog = self.url_open || self.browser.open || self.browser.just_closed() || self.spotify.open || self.spotify.just_closed() || self.netflix.open || self.netflix.just_closed() || self.library_window.open || self.library_window.just_closed();
         let allowed = controls::stage_input_allowed(dialog, egui::Popup::is_any_open(ui.ctx()));
         let action = controls::stage_step(
             &mut self.last_click_paused,
@@ -612,6 +631,10 @@ impl App {
             if ui.button("Spotify").on_hover_text("Search Spotify or browse an artist or podcast (S)").clicked() {
                 self.spotify.show_window();
             }
+            if ui.button("Netflix").on_hover_text("Browse and search Netflix: newest, genres, popular, IMDb rating (N)
+Plays in the browser: Netflix streams are DRM-protected").clicked() {
+                self.netflix.show_window();
+            }
             let cookie_tip = match self.player.shared.cookies_path() {
                 Some(p) => format!("Cookies file: {}\nClick to choose another", p.display()),
                 None => "Choose a browser cookies file (Netscape cookies.txt) for Spotify and YouTube".to_string(),
@@ -622,6 +645,10 @@ impl App {
             let radio_label = if radio::find_by_url(&status.source).is_some() { "📻 Radio ●" } else { "📻 Radio" };
             ui.menu_button(radio_label, |ui| self.radio_menu(ui, status));
             ui.menu_button("🕘 History", |ui| self.history_menu(ui, status));
+            if ui.button("★ Library").on_hover_text("Favourites and watch later, by category (L)").clicked() {
+                self.library_window.show_window(List::Favourites);
+            }
+            self.mark_buttons(ui, status);
             let corner_label = if self.corner.is_some() { "◲ Corner ●" } else { "◲ Corner" };
             ui.menu_button(corner_label, |ui| self.corner_menu(ui, ctx, status))
                 .response
@@ -644,9 +671,10 @@ impl App {
             });
             if let Some(video) = status.youtube.clone() {
                 self.youtube_menus(ui, ctx, status, &video);
-            }
-            if let Some(page) = status.page.clone() {
+            } else if let Some(page) = status.page.clone() {
                 self.page_menu(ui, status, &page);
+            } else if controls::offers_audio_only(status.video.is_some(), self.player.shared.audio_only(), status.has_audio, status.live) {
+                self.audio_only_tick(ui, status, "this");
             }
             self.playlist_controls(ui, status);
             self.bitrate_label(ui, ctx, status);
@@ -671,6 +699,34 @@ Click the tray icon to bring playr back").clicked() {
             };
             ui.add(egui::Label::new(RichText::new(text).weak()).truncate());
         });
+    }
+
+    /// The favourite star and the watch-later clock of what plays now (any source: a file, a
+    /// radio station, an address, YouTube or Spotify).
+    fn mark_buttons(&mut self, ui: &mut egui::Ui, status: &Status) {
+        let Some(entry) = crate::library::entry_for(status, cookies::now_unix()) else { return };
+        let favourite = self.library.contains(List::Favourites, &entry.target);
+        let later = self.library.contains(List::Later, &entry.target);
+        let tip = if favourite { "Remove from favourites" } else { "Add what plays now to favourites" };
+        if controls::toggle_icon(ui, Icon::Star { on: favourite }, 16.0).on_hover_text(tip).clicked() {
+            let now_in = self.library.toggle(List::Favourites, entry.clone());
+            self.show_osd(if now_in { "★ Added to favourites" } else { "Removed from favourites" });
+        }
+        let tip = if later { "Remove from watch later" } else { "Watch later" };
+        if controls::toggle_icon(ui, Icon::Later { on: later }, 16.0).on_hover_text(tip).clicked() {
+            let now_in = self.library.toggle(List::Later, entry);
+            self.show_osd(if now_in { "Added to watch later" } else { "Removed from watch later" });
+        }
+    }
+
+    /// Something on the watch-later list that played to the end has been watched: it leaves
+    /// the list (once per ending, so adding it back while it shows "ended" sticks).
+    fn leave_watch_later_when_ended(&mut self, status: &Status) {
+        if let Some(source) = crate::library::watched(status, &mut self.ended_seen)
+            && self.library.remove(List::Later, &source)
+        {
+            self.show_osd("Watched: removed from watch later");
+        }
     }
 
     /// The "Audio only" tick of web videos; true when it is on.
@@ -1081,7 +1137,7 @@ impl eframe::App for App {
         let idle = self.last_motion.elapsed();
         // Never hide the controls from under a slider being dragged or an open menu.
         let interacting = self.seek_drag.is_some() || ctx.egui_is_using_pointer() || ctx.any_popup_open();
-        let auto_hide = status.video.is_some() && playing && !self.url_open && !self.browser.open && !self.spotify.open && !interacting;
+        let auto_hide = status.video.is_some() && playing && !self.url_open && !self.browser.open && !self.spotify.open && !self.netflix.open && !self.library_window.open && !interacting;
         let controls_shown = !auto_hide || idle < CONTROLS_HIDE_AFTER;
         self.draw_stage(ui, &status, controls_shown);
 
@@ -1100,12 +1156,17 @@ impl eframe::App for App {
         if self.url_open {
             self.draw_url_dialog(&ctx);
         }
-        if let Some(url) = self.browser.show(&ctx, youtube::video_id(&status.source).as_deref()) {
+        if let Some(url) = self.browser.show(&ctx, youtube::video_id(&status.source).as_deref(), &mut self.library) {
             self.player.open(url);
         }
-        if let Some(url) = self.spotify.show(&ctx, &status.source, self.player.shared.cookie_jar()) {
+        if let Some(url) = self.spotify.show(&ctx, &status.source, self.player.shared.cookie_jar(), &mut self.library) {
             self.player.open(url);
         }
+        if let Some(target) = self.library_window.show(&ctx, &mut self.library, &status.source) {
+            self.player.open(target);
+        }
+        self.leave_watch_later_when_ended(&status);
+        self.netflix.show(&ctx, self.player.shared.cookie_jar());
         let windowed = ctx.input(|i| !corner::defer_placement(i.viewport().fullscreen.unwrap_or(false), i.viewport().maximized.unwrap_or(false)));
         if let Some(c) = self.corner_pending.filter(|_| windowed) {
             self.corner_pending = None;
@@ -1156,3 +1217,4 @@ pub fn run(initial: Option<String>) -> eframe::Result {
     };
     eframe::run_native("playr", options, Box::new(|cc| Ok(Box::new(App::new(cc, initial)))))
 }
+

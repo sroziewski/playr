@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Shape, epaint::ColorMode, pos2, vec2};
 use playr::controls::{
-    CHAIN_WINDOW, DEFAULT_STEP, Icon, SKIP_STEPS, SPEEDS, Shortcut, SkipChain, icon_button, no_skip_reason, paint_icon,
+    CHAIN_WINDOW, DEFAULT_STEP, Icon, LATER_BLUE, MARKS_WIDTH, SKIP_STEPS, SPEEDS, STAR_GOLD, Shortcut, mark_icons, toggle_icon, SkipChain, icon_button, no_skip_reason, offers_audio_only, paint_icon,
     pasted_target, shortcut, skip_label, skip_target, speed_after, speed_label, step_after, step_label,
 };
 
@@ -315,7 +315,7 @@ fn speed_after_clamps_speeds_outside_the_range_into_it() {
     assert_eq!(speed_after(0.1, -1), 0.25);
 }
 
-const BOUND_KEYS: [(Key, Shortcut); 19] = [
+const BOUND_KEYS: [(Key, Shortcut); 22] = [
     (Key::Space, Shortcut::PlayPause),
     (Key::ArrowLeft, Shortcut::SkipBack),
     (Key::ArrowRight, Shortcut::SkipForward),
@@ -328,6 +328,9 @@ const BOUND_KEYS: [(Key, Shortcut); 19] = [
     (Key::U, Shortcut::OpenUrl),
     (Key::Y, Shortcut::OpenYouTube),
     (Key::S, Shortcut::OpenSpotify),
+    (Key::N, Shortcut::OpenNetflix),
+    (Key::L, Shortcut::OpenLibrary),
+    (Key::Home, Shortcut::FromStart),
     (Key::F, Shortcut::ToggleFullscreen),
     (Key::F12, Shortcut::ToggleFullscreen),
     (Key::Escape, Shortcut::LeaveFullscreen),
@@ -354,7 +357,7 @@ fn every_other_key_gives_no_shortcut() {
     let unbound: Vec<Key> = Key::ALL.iter().copied().filter(|k| !BOUND_KEYS.iter().any(|(b, _)| b == k)).collect();
     let bound_hits: Vec<(Key, Shortcut)> = unbound.iter().filter_map(|&k| shortcut(k, false).map(|s| (k, s))).collect();
 
-    assert_eq!(unbound.len(), Key::ALL.len() - 19, "19 distinct keys are bound");
+    assert_eq!(unbound.len(), Key::ALL.len() - 22, "22 distinct keys are bound");
     for key in [Key::A, Key::Enter, Key::F11, Key::Tab, Key::Num5] {
         assert!(unbound.contains(&key), "{key:?} must be among the unbound keys tested");
     }
@@ -368,7 +371,47 @@ fn no_key_is_a_shortcut_while_a_text_field_has_focus() {
     assert!(Key::ALL.contains(&Key::F) && Key::ALL.contains(&Key::F12) && Key::ALL.contains(&Key::Space) && Key::ALL.contains(&Key::Y));
     assert!(Key::ALL.contains(&Key::T), "T (to tray) must be among the keys tested");
     assert!(Key::ALL.contains(&Key::S), "S (Spotify) must be among the keys tested");
+    assert!(Key::ALL.contains(&Key::N) && Key::ALL.contains(&Key::Home), "N (Netflix) and Home (from the start) must be among the keys tested");
+    assert!(Key::ALL.contains(&Key::L), "L (library) must be among the keys tested");
     assert_eq!(hits, Vec::<(Key, Shortcut)>::new());
+}
+
+#[test]
+fn l_opens_the_library_unless_a_text_field_has_focus() {
+    assert_eq!((shortcut(Key::L, false), shortcut(Key::L, true)), (Some(Shortcut::OpenLibrary), None));
+}
+
+#[test]
+fn audio_only_is_offered_for_a_picture_or_when_already_on_with_sound_and_never_live() {
+    // (has_picture, audio_only_on, has_audio, live, offered)
+    let cases = [
+        (false, false, false, false, false),
+        (false, false, false, true, false),
+        (false, false, true, false, false),
+        (false, false, true, true, false),
+        (false, true, false, false, false),
+        (false, true, false, true, false),
+        (false, true, true, false, true),
+        (false, true, true, true, false),
+        (true, false, false, false, false),
+        (true, false, false, true, false),
+        (true, false, true, false, true),
+        (true, false, true, true, false),
+        (true, true, false, false, false),
+        (true, true, false, true, false),
+        (true, true, true, false, true),
+        (true, true, true, true, false),
+    ];
+    let mut bad = Vec::new();
+    for (has_picture, audio_only_on, has_audio, live, expected) in cases {
+        let actual = offers_audio_only(has_picture, audio_only_on, has_audio, live);
+        if actual != expected {
+            bad.push(format!(
+                "picture {has_picture}, audio only {audio_only_on}, sound {has_audio}, live {live}: {actual}, expected {expected}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// Lays out one `icon_button` and clicks its centre: press in one frame, release in the next.
@@ -413,6 +456,131 @@ fn an_enabled_icon_button_reports_a_click() {
 #[test]
 fn a_disabled_icon_button_is_disabled_and_ignores_a_click() {
     assert_eq!(click_icon_button(false), (vec![false; 4], false));
+}
+
+/// What one frame of a clickable result row with [`mark_icons`] at its right reported.
+struct RowFrame {
+    marks: Option<bool>,
+    row_clicked: bool,
+    /// Where the two icons together and the row's title were laid out.
+    icons: Rect,
+    title: Rect,
+}
+
+/// Lays out a result row (a click-sensing scope, as the YouTube, Spotify and library windows
+/// build it) holding a title and `mark_icons`, then clicks the point `at` picks from the first
+/// frame's layout: press in one frame, release in the next.
+fn click_in_row(at: impl Fn(&RowFrame) -> Pos2) -> Vec<RowFrame> {
+    let ctx = egui::Context::default();
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0));
+    let frame = |time: f64, events: Vec<egui::Event>| -> RowFrame {
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut seen = None;
+        let mut output = ctx.run_ui(input, |ui| {
+            let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
+                ui.set_width(300.0);
+                ui.horizontal_top(|ui| {
+                    ui.set_width(300.0 - MARKS_WIDTH);
+                    let title = ui.add(egui::Label::new("A result row title").selectable(false)).rect;
+                    ui.add_space(60.0);
+                    let icons = ui.scope(|ui| mark_icons(ui, false, true));
+                    (title, icons.response.rect, icons.inner)
+                })
+                .inner
+            });
+            let (title, icons, marks) = row.inner;
+            seen = Some(RowFrame { marks, row_clicked: row.response.clicked(), icons, title });
+        });
+        output.textures_delta.clear();
+        seen.expect("the row was laid out")
+    };
+    let first = frame(0.0, vec![]);
+    let point = at(&first);
+    let button = |pressed| egui::Event::PointerButton { pos: point, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    vec![first, frame(0.1, vec![egui::Event::PointerMoved(point), button(true)]), frame(0.2, vec![button(false)]), frame(0.3, vec![])]
+}
+
+/// The icons are 18 px with 4 px of padding around each, the star above the clock.
+fn star_centre(f: &RowFrame) -> Pos2 {
+    pos2(f.icons.center().x, f.icons.top() + 13.0)
+}
+
+fn clock_centre(f: &RowFrame) -> Pos2 {
+    pos2(f.icons.center().x, f.icons.bottom() - 13.0)
+}
+
+#[test]
+fn the_mark_icons_are_two_26_px_squares_one_above_the_other() {
+    let frames = click_in_row(|f| f.title.center());
+
+    assert_eq!((frames[0].icons.width(), frames[0].icons.height()), (26.0, 26.0 + 2.0 + 26.0));
+}
+
+#[test]
+fn clicking_the_star_or_the_clock_in_a_clickable_row_reports_that_icon() {
+    let seen = |frames: Vec<RowFrame>| -> (Vec<Option<bool>>, Vec<bool>) { (frames.iter().map(|f| f.marks).collect(), frames.iter().map(|f| f.row_clicked).collect()) };
+    let (star, row_under_star) = seen(click_in_row(star_centre));
+    let (clock, row_under_clock) = seen(click_in_row(clock_centre));
+
+    // The click completes on release, in the third frame; the row under the icon must not
+    // report it, or the click would also start playback.
+    assert_eq!(star, [None, None, Some(true), None]);
+    assert_eq!(clock, [None, None, Some(false), None]);
+    assert_eq!(row_under_star, [false; 4], "the row reported the star's click");
+    assert_eq!(row_under_clock, [false; 4], "the row reported the clock's click");
+}
+
+#[test]
+fn clicking_elsewhere_in_the_row_clicks_the_row_and_no_icon() {
+    let frames = click_in_row(|f| f.title.center());
+
+    let marks: Vec<Option<bool>> = frames.iter().map(|f| f.marks).collect();
+    let row: Vec<bool> = frames.iter().map(|f| f.row_clicked).collect();
+    assert_eq!(marks, [None; 4]);
+    assert_eq!(row, [false, false, true, false]);
+}
+
+/// The stroke colours of the closed outlines `toggle_icon` paints for a star that is off, in the
+/// second of two frames with the pointer at `pointer` (none: no pointer).
+fn star_outline_colours(pointer: Option<Pos2>) -> (Vec<Color32>, Color32, Color32) {
+    let ctx = egui::Context::default();
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0));
+    let mut last = Vec::new();
+    for time in [0.0, 0.1] {
+        let events = pointer.map(|p| vec![egui::Event::PointerMoved(p)]).unwrap_or_default();
+        let input = egui::RawInput { screen_rect: Some(screen), time: Some(time), events, ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| {
+            toggle_icon(ui, Icon::Star { on: false }, 18.0);
+        });
+        output.textures_delta.clear();
+        let mut shapes = Vec::new();
+        for clipped in output.shapes {
+            flatten(clipped.shape, &mut shapes);
+        }
+        last = shapes
+            .into_iter()
+            .filter_map(|s| match s {
+                Shape::Path(p) if p.closed && p.points.len() == 10 => match p.stroke.color {
+                    ColorMode::Solid(c) => Some(c),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+    }
+    let visuals = ctx.global_style().visuals.clone();
+    (last, visuals.weak_text_color(), visuals.strong_text_color())
+}
+
+#[test]
+fn a_star_that_is_off_is_drawn_weak_and_strong_under_the_pointer() {
+    // The icon is the first widget: a 26 px square at the panel's top left.
+    let (away, weak, strong) = star_outline_colours(None);
+    let (over, _, _) = star_outline_colours(Some(pos2(20.0, 20.0)));
+
+    assert_ne!(weak, strong, "the two colours must differ for this test to mean anything");
+    assert_eq!(away, [weak]);
+    assert_eq!(over, [strong]);
 }
 
 // ---- paint_icon in a headless egui frame ----
@@ -564,6 +732,84 @@ fn enter_fullscreen_brackets_sit_in_the_corners_and_exit_brackets_do_not() {
 
     assert_eq!(touched(Icon::EnterFullscreen), corners.to_vec());
     assert_eq!(touched(Icon::ExitFullscreen), Vec::<Pos2>::new());
+}
+
+/// Every shape `paint_icon` adds for `icon` in an `size`-pixel square at a non-round position,
+/// whatever its colour, with the square.
+fn all_shapes(icon: Icon, size: f32) -> (Rect, Vec<Shape>) {
+    let rect = Rect::from_min_size(pos2(29.0, 43.0), vec2(size, size));
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        paint_icon(ui.painter(), rect, icon, INK);
+    });
+    output.textures_delta.clear();
+    let mut shapes = Vec::new();
+    for clipped in output.shapes {
+        flatten(clipped.shape, &mut shapes);
+    }
+    (rect, shapes)
+}
+
+/// Whether a shape is filled with `color` (a polygon, a rectangle or a disc).
+fn fills(shape: &Shape, color: Color32) -> bool {
+    match shape {
+        Shape::Path(p) => p.fill == color,
+        Shape::Rect(r) => r.fill == color,
+        Shape::Circle(c) => c.fill == color,
+        _ => false,
+    }
+}
+
+const TOGGLE_ICONS: [Icon; 4] = [Icon::Star { on: false }, Icon::Star { on: true }, Icon::Later { on: false }, Icon::Later { on: true }];
+
+#[test]
+fn star_and_later_icons_draw_inside_their_rect_at_small_sizes() {
+    let mut bad = Vec::new();
+    for size in [8.0, 16.0, 18.0] {
+        for icon in TOGGLE_ICONS {
+            let (rect, shapes) = all_shapes(icon, size);
+            if shapes.is_empty() {
+                bad.push(format!("{icon:?} at {size} px: nothing drawn"));
+            }
+            for shape in &shapes {
+                // Where the geometry lies; a stroke may reach half its width past it, as above.
+                let (extent, slack) = match shape {
+                    Shape::Path(p) => (Rect::from_points(&p.points), p.stroke.width / 2.0),
+                    Shape::Circle(c) => (Rect::from_center_size(c.center, vec2(c.radius, c.radius) * 2.0), c.stroke.width / 2.0),
+                    Shape::LineSegment { points, stroke } => (Rect::from_two_pos(points[0], points[1]), stroke.width / 2.0),
+                    Shape::Rect(r) => (r.rect, r.stroke.width / 2.0),
+                    other => (other.visual_bounding_rect(), 0.0),
+                };
+                if !rect.expand(slack + 0.01).contains_rect(extent) {
+                    bad.push(format!("{icon:?} at {size} px: {extent:?} of {shape:?} lies outside {rect:?}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_star_that_is_on_is_filled_gold_and_one_that_is_off_is_an_outline_in_the_given_colour() {
+    let (_, on) = all_shapes(Icon::Star { on: true }, 18.0);
+    let (_, off) = all_shapes(Icon::Star { on: false }, 18.0);
+    let outline_in_ink = |s: &Shape| matches!(s, Shape::Path(p) if p.closed && p.fill == Color32::TRANSPARENT && p.stroke.color == ColorMode::Solid(INK));
+
+    assert_eq!(STAR_GOLD, Color32::from_rgb(255, 193, 7));
+    assert!(on.iter().any(|s| fills(s, STAR_GOLD)), "the star that is on is not filled gold: {on:?}");
+    assert_eq!(off.iter().filter(|s| fills(s, STAR_GOLD)).count(), 0, "the star that is off is filled gold: {off:?}");
+    assert_eq!(off.iter().filter(|s| outline_in_ink(s)).count(), 1, "the star that is off is one outline in the given colour: {off:?}");
+}
+
+#[test]
+fn a_later_clock_that_is_on_is_filled_blue_and_one_that_is_off_has_no_blue() {
+    let (_, on) = all_shapes(Icon::Later { on: true }, 18.0);
+    let (_, off) = all_shapes(Icon::Later { on: false }, 18.0);
+
+    assert_eq!(LATER_BLUE, Color32::from_rgb(64, 156, 255));
+    assert!(on.iter().any(|s| fills(s, LATER_BLUE)), "the clock that is on is not filled blue: {on:?}");
+    assert_eq!(off.iter().filter(|s| fills(s, LATER_BLUE)).count(), 0, "the clock that is off is filled blue: {off:?}");
+    assert!(off.iter().any(|s| matches!(s, Shape::Circle(c) if c.stroke.color == INK)), "the clock that is off has no face in the given colour: {off:?}");
 }
 
 #[test]

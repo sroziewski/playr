@@ -134,6 +134,9 @@ pub enum Shortcut {
     OpenUrl,
     OpenYouTube,
     OpenSpotify,
+    OpenNetflix,
+    OpenLibrary,
+    FromStart,
     ToggleFullscreen,
     LeaveFullscreen,
     Slower,
@@ -161,6 +164,9 @@ pub fn shortcut(key: Key, text_field_focused: bool) -> Option<Shortcut> {
         Key::U => Shortcut::OpenUrl,
         Key::Y => Shortcut::OpenYouTube,
         Key::S => Shortcut::OpenSpotify,
+        Key::N => Shortcut::OpenNetflix,
+        Key::L => Shortcut::OpenLibrary,
+        Key::Home => Shortcut::FromStart,
         Key::F | Key::F12 => Shortcut::ToggleFullscreen,
         Key::Escape => Shortcut::LeaveFullscreen,
         Key::Comma => Shortcut::Slower,
@@ -220,6 +226,67 @@ pub enum Icon {
     EnterFullscreen,
     ExitFullscreen,
     ToTray,
+    /// A favourite: an outlined star, filled gold when on.
+    Star { on: bool },
+    /// Watch later: a clock with a plus, filled when on.
+    Later { on: bool },
+}
+
+/// The gold of a filled favourite star.
+pub const STAR_GOLD: Color32 = Color32::from_rgb(255, 193, 7);
+/// The blue of a "watch later" clock that is on.
+pub const LATER_BLUE: Color32 = Color32::from_rgb(64, 156, 255);
+
+/// A frameless icon that toggles: the star of a favourite or the clock of watch later, with
+/// a soft round highlight under the pointer. Returns the click response.
+pub fn toggle_icon(ui: &mut Ui, icon: Icon, size: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size + 8.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        if response.hovered() {
+            painter.circle_filled(rect.center(), rect.width() / 2.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        }
+        let on = matches!(icon, Icon::Star { on: true } | Icon::Later { on: true });
+        let color = if on || response.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
+        paint_icon(painter, Rect::from_center_size(rect.center(), Vec2::splat(size)), icon, color);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Room kept at the right of a result row for [`mark_icons`]: two 18 px icons with their
+/// padding, and the row's spacing.
+pub const MARKS_WIDTH: f32 = 34.0;
+
+/// The favourite star over the watch-later clock, at the right end of a result row; true for
+/// the one clicked: `Some(true)` the star, `Some(false)` the clock.
+pub fn mark_icons(ui: &mut Ui, favourite: bool, later: bool) -> Option<bool> {
+    let mut clicked = None;
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let tip = if favourite { "Remove from favourites" } else { "Add to favourites" };
+        if toggle_icon(ui, Icon::Star { on: favourite }, 18.0).on_hover_text(tip).clicked() {
+            clicked = Some(true);
+        }
+        let tip = if later { "Remove from watch later" } else { "Watch later" };
+        if toggle_icon(ui, Icon::Later { on: later }, 18.0).on_hover_text(tip).clicked() {
+            clicked = Some(false);
+        }
+    });
+    clicked
+}
+
+/// The ten corners of a five-pointed star in `rect`, outer then inner, from the top point.
+fn star_points(rect: Rect) -> Vec<Pos2> {
+    let c = rect.center();
+    let outer = rect.width().min(rect.height()) / 2.0;
+    let inner = outer * 0.45;
+    (0..10)
+        .map(|i| {
+            let r = if i % 2 == 0 { outer } else { inner };
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+            pos2(c.x + r * a.cos(), c.y + r * a.sin() + outer * 0.06)
+        })
+        .collect()
 }
 
 /// A button showing `icon` (and `text` after it, if any). A disabled one ignores clicks and
@@ -306,5 +373,59 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
                 painter.line_segment([corner, ay], stroke);
             }
         }
+        Icon::Star { on } => {
+            let points = star_points(rect);
+            if on {
+                // A star is not convex: its centre pentagon and five point triangles are.
+                let inner: Vec<Pos2> = points.iter().skip(1).step_by(2).copied().collect();
+                painter.add(egui::Shape::convex_polygon(inner.clone(), STAR_GOLD, Stroke::NONE));
+                for i in 0..5 {
+                    let tip = points[i * 2];
+                    let left = points[(i * 2 + 9) % 10];
+                    let right = points[i * 2 + 1];
+                    painter.add(egui::Shape::convex_polygon(vec![tip, right, left], STAR_GOLD, Stroke::NONE));
+                }
+                painter.add(egui::Shape::closed_line(points, Stroke::new(1.0, STAR_GOLD.linear_multiply(0.8))));
+            } else {
+                painter.add(egui::Shape::closed_line(points, Stroke::new(1.5, color)));
+            }
+        }
+        Icon::Later { on } => {
+            // A clock face at nine o'clock-ish with a small plus badge at the lower right.
+            let face = Rect::from_min_size(rect.min, rect.size() * 0.86);
+            let (c, radius) = (face.center(), face.width() / 2.0);
+            let hands = if on { Color32::WHITE } else { color };
+            if on {
+                painter.circle_filled(c, radius, LATER_BLUE);
+            } else {
+                painter.circle_stroke(c, radius - 0.75, Stroke::new(1.5, color));
+            }
+            let stroke = Stroke::new(1.5, hands);
+            painter.line_segment([c, pos2(c.x, c.y - radius * 0.6)], stroke);
+            painter.line_segment([c, pos2(c.x + radius * 0.45, c.y + radius * 0.2)], stroke);
+            let badge_c = pos2(r - w * 0.2, b - h * 0.2);
+            let badge_r = w * 0.2;
+            let badge_fill = if on { LATER_BLUE } else { color };
+            painter.circle_filled(badge_c, badge_r, badge_fill);
+            let mark = if on { Color32::WHITE } else { Color32::BLACK };
+            let arm = badge_r * 0.6;
+            if on {
+                // A tick: it is on the list.
+                painter.add(egui::Shape::line(
+                    vec![pos2(badge_c.x - arm, badge_c.y), pos2(badge_c.x - arm * 0.2, badge_c.y + arm * 0.7), pos2(badge_c.x + arm, badge_c.y - arm * 0.7)],
+                    Stroke::new(1.3, mark),
+                ));
+            } else {
+                painter.line_segment([pos2(badge_c.x - arm, badge_c.y), pos2(badge_c.x + arm, badge_c.y)], Stroke::new(1.3, mark));
+                painter.line_segment([pos2(badge_c.x, badge_c.y - arm), pos2(badge_c.x, badge_c.y + arm)], Stroke::new(1.3, mark));
+            }
+        }
     }
+}
+
+/// Whether the "Audio only" tick is offered for a source that is not YouTube or a web page:
+/// when there is a picture to leave out (or audio only already left it out), the source has
+/// sound, and it is not live (a live stream cannot be reopened at the same moment).
+pub fn offers_audio_only(has_picture: bool, audio_only_on: bool, has_audio: bool, live: bool) -> bool {
+    (has_picture || audio_only_on) && has_audio && !live
 }

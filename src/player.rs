@@ -23,6 +23,7 @@ use crate::lists;
 use crate::media::{AudioPacket, AudioTrack, MediaInfo, Packet, VideoFrame, VideoTrack, trim_decoded};
 use crate::net;
 use crate::podcast;
+use crate::resume::{self, clamp_and_filter, ResumeStore};
 use crate::sites::{self, Page};
 use crate::spotify::{self, Playlist};
 use crate::vdec::{self, VideoDecoder};
@@ -49,6 +50,9 @@ const AUDIO_FAILURES_BEFORE_NOTE: u32 = 50;
 const MAX_DEVICE_REOPENS: u32 = 5;
 /// How long the last picture of a list entry waits to be drawn before the next entry opens.
 const LAST_PICTURE_GRACE: Duration = Duration::from_millis(250);
+/// How often the playing position is written to the resume store while playback runs; the
+/// position is always saved at once when playback stops, is replaced or the player quits.
+const RESUME_SAVE_EVERY: Duration = Duration::from_secs(10);
 const YOUTUBE_CACHE_FOR: Duration = Duration::from_secs(3600);
 pub const MIN_SPEED: f64 = 0.25;
 pub const MAX_SPEED: f64 = 2.0;
@@ -110,6 +114,10 @@ pub struct Shared {
     skipped: Mutex<Vec<String>>,
     cookies: Mutex<Option<(PathBuf, Arc<CookieJar>)>>,
     history: Mutex<(History, Option<PathBuf>)>,
+    /// Where each target (per playlist entry) last stopped, and the audio-only setting; the
+    /// player thread is the only writer of positions, and redb serialises the UI's setting
+    /// writes against them.
+    resume: ResumeStore,
     bitrate: Mutex<Meter>,
     page_cache: Mutex<Option<(String, Instant, Arc<Page>)>>,
     repaint: Box<dyn Fn() + Send + Sync>,
@@ -139,6 +147,7 @@ impl Shared {
             skipped: Mutex::new(Vec::new()),
             cookies: Mutex::new(None),
             history: Mutex::new((History::default(), None)),
+            resume: ResumeStore::absent(),
             bitrate: Mutex::new(Meter::default()),
             page_cache: Mutex::new(None),
             repaint,
@@ -339,7 +348,12 @@ enum Cmd {
 pub struct Player {
     tx: Sender<Cmd>,
     pub shared: Arc<Shared>,
+    /// Signalled when the pipeline thread has finished (after its last resume save).
+    stopped: Receiver<()>,
 }
+
+/// How long dropping a player waits for the pipeline thread to save its resume point.
+const QUIT_WAIT: Duration = Duration::from_secs(2);
 
 impl Player {
     /// `repaint` is called from the pipeline thread whenever the UI has something new to show.
@@ -348,17 +362,33 @@ impl Player {
     }
 
     pub fn with_history(repaint: Box<dyn Fn() + Send + Sync>, history_file: Option<PathBuf>) -> Self {
-        let shared = Arc::new(Shared::new(repaint));
+        Self::with_files(repaint, history_file, None)
+    }
+
+    /// A player that keeps its history in `history_file` and its resume points and settings
+    /// (such as audio only) in the redb database `resume_file`; without one they live only as
+    /// long as the player, so tests and other embedders never touch the user's store.
+    pub fn with_files(repaint: Box<dyn Fn() + Send + Sync>, history_file: Option<PathBuf>, resume_file: Option<PathBuf>) -> Self {
+        let mut shared = Shared::new(repaint);
         if let Some(path) = history_file {
             *shared.history.lock().unwrap() = (History::load(&path), Some(path));
         }
+        if let Some(path) = resume_file {
+            shared.resume = ResumeStore::open(&path).unwrap_or_else(ResumeStore::absent);
+            shared.audio_only = AtomicBool::new(shared.resume.flag(resume::AUDIO_ONLY).unwrap_or(false));
+        }
+        let shared = Arc::new(shared);
         let (tx, rx) = channel();
+        let (stopped_tx, stopped) = channel();
         let thread_shared = shared.clone();
         std::thread::Builder::new()
             .name("playr-pipeline".into())
-            .spawn(move || run(thread_shared, rx))
+            .spawn(move || {
+                run(thread_shared, rx);
+                let _ = stopped_tx.send(());
+            })
             .expect("spawn pipeline thread");
-        Self { tx, shared }
+        Self { tx, shared, stopped }
     }
 
     /// Opens a file path or an http(s) URL and starts playing it.
@@ -414,8 +444,10 @@ impl Player {
         self.shared.set_speed(speed);
     }
 
+    /// Turns audio only on or off for what opens next, and remembers it for later runs.
     pub fn set_audio_only(&self, on: bool) {
         self.shared.audio_only.store(on, Ordering::Relaxed);
+        self.shared.resume.set_flag(resume::AUDIO_ONLY, on);
     }
 
     pub fn seek(&self, secs: f64) {
@@ -441,12 +473,15 @@ impl Drop for Player {
     fn drop(&mut self) {
         self.shared.abort_current();
         let _ = self.tx.send(Cmd::Quit);
+        // The app exits right after this; without the wait the last resume point is lost.
+        let _ = self.stopped.recv_timeout(QUIT_WAIT);
     }
 }
 
 fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
     let mut session: Option<Session> = None;
     let mut queued: Option<Cmd> = None;
+    let mut last_save: Option<Instant> = None;
     loop {
         let cmd = match queued.take() {
             Some(c) => Some(c),
@@ -482,6 +517,12 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                 },
             },
         };
+        // Checked on every turn, not only when idle: a decoder that never idles (fast video)
+        // must still leave a resume point behind.
+        if session.is_some() && last_save.is_none_or(|t| t.elapsed() >= RESUME_SAVE_EVERY) {
+            save_resume(&shared);
+            last_save = Some(Instant::now());
+        }
         match cmd {
             Some(Cmd::Open(mut target, mut choice, mut entry)) => {
                 // Opening can block on the network for many seconds; if the user has already
@@ -508,6 +549,7 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                 if queued.is_none() {
                     queued = seek_after.map(Cmd::Seek);
                 }
+                save_resume(&shared);
                 // Drop the old session first so its device and download are released.
                 session = None;
                 begin_loading(&shared, &target);
@@ -518,6 +560,11 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                     Ok(Ok(s)) => {
                         session = Some(s);
                         record_history(&shared, &target);
+                        // A reopen that brings its own seek (a quality or audio-only switch
+                        // keeps the moment it was at) goes there, not to the stored point.
+                        if seek_after.is_none() {
+                            resume_into_stored_point(&shared, &mut session);
+                        }
                     }
                     Ok(Err(e)) => shared.fail(e),
                     Err(_) => shared.fail("cannot open: internal error while reading the file".into()),
@@ -555,13 +602,46 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                 }
             }
             Some(Cmd::Stop) => {
+                save_resume(&shared);
+                last_save = Some(Instant::now());
                 session = None;
                 begin_loading(&shared, "");
                 shared.set_paused(true);
                 shared.update_status(|st| *st = Status::default());
             }
-            Some(Cmd::Quit) => return,
+            Some(Cmd::Quit) => {
+                save_resume(&shared);
+                return;
+            }
             None => {}
+        }
+    }
+}
+
+/// On a successful open of a seekable target: continues from the stored resume point when the
+/// store has one worth resuming (a `None` lookup means start at 0, which the session already
+/// does). Seeks through the session's own machinery, so the clock and the audio alignment are
+/// set up exactly as for a user seek.
+fn resume_into_stored_point(shared: &Arc<Shared>, session: &mut Option<Session>) {
+    let Some(s) = session.as_mut() else { return };
+    if !s.seekable {
+        return;
+    }
+    let status = shared.status();
+    let entry = (status.playlist.is_some()).then_some(status.entry);
+    let Some(stored) = shared.resume.lookup(&status.source, entry) else { return };
+    // The file at that path may have changed since: its own length decides, when known.
+    let duration = status.duration.or(stored.duration);
+    let Some(to) = clamp_and_filter(stored.position, duration) else { return };
+    match catch_unwind(AssertUnwindSafe(|| s.seek(shared, to))) {
+        Ok(true) => shared.note(format!("Continued from {} (Home: from the start)", crate::media::format_time(to))),
+        // The seek failed and ran the session into its end; start over rather than keep a
+        // point that cannot be reached.
+        _ => {
+            shared.resume.forget(&status.source, entry);
+            if catch_unwind(AssertUnwindSafe(|| s.seek(shared, 0.0))).is_err() {
+                shared.fail("cannot go back to the start after a failed resume".into());
+            }
         }
     }
 }
@@ -577,6 +657,30 @@ fn begin_loading(shared: &Shared, target: &str) {
     shared.update_status(|st| {
         *st = Status { state: State::Loading, source: target.to_string(), title: display_name(target), ..Default::default() };
     });
+}
+
+/// Writes the current playing position (of the target now in the status, per its playlist
+/// entry) into the resume store. Only a playing, seekable, non-live session with a real
+/// position is worth a point; the tolerance rule is applied again on lookup.
+fn save_resume(shared: &Shared) {
+    let status = shared.status();
+    if !status.seekable || status.source.is_empty() {
+        return;
+    }
+    let entry = (status.playlist.is_some()).then_some(status.entry);
+    // Played to the end: the next open starts at the beginning, whatever was saved before.
+    if status.state == State::Ended {
+        shared.resume.forget(&status.source, entry);
+        return;
+    }
+    if status.state != State::Playing {
+        return;
+    }
+    let position = shared.position();
+    if position <= 0.0 {
+        return;
+    }
+    shared.resume.record(&status.source, entry, position, status.duration, cookies::now_unix());
 }
 
 fn record_history(shared: &Shared, target: &str) {
@@ -929,7 +1033,7 @@ impl Session {
         let mut stream_finite = None;
         let mut page_info: Option<Arc<Page>> = None;
         let mut unencrypted = false;
-        let demux: Box<dyn Demuxer> = if let Some(list) = list {
+        let mut demux: Box<dyn Demuxer> = if let Some(list) = list {
             let index = entry.unwrap_or(list.start).min(list.entries.len().saturating_sub(1));
             let item = list.entries.get(index).cloned().ok_or("this list is empty")?;
             shared.update_status(|st| {
@@ -1049,6 +1153,11 @@ impl Session {
             demux::open_path(Path::new(&target))?
         };
 
+        // Audio only covers every source with a picture (files, streams, list entries), not
+        // just the web pages and YouTube that pick a sound-only format themselves.
+        if shared.audio_only() && !(live && !finite) && demux.info().video.is_some() && demux.info().audio.is_some() {
+            demux = Box::new(demux::SoundOnly::new(demux));
+        }
         let info = demux.info().clone();
         let mut notes = info.notes.clone();
         let told_unencrypted = unencrypted || demux.unencrypted();
@@ -1499,9 +1608,10 @@ impl Session {
         }
     }
 
-    fn seek(&mut self, shared: &Arc<Shared>, target: f64) {
+    /// Returns whether the demuxer reached the target (a failed seek runs into the end).
+    fn seek(&mut self, shared: &Arc<Shared>, target: f64) -> bool {
         if !self.seekable {
-            return;
+            return false;
         }
         let end = self.info.duration.unwrap_or(f64::MAX);
         let target = if target.is_finite() { target.clamp(0.0, (end - 0.25).max(0.0)) } else { 0.0 };
@@ -1544,6 +1654,7 @@ impl Session {
         if failed {
             self.vdec = None;
         }
+        let succeeded = !failed;
         shared.force_show.store(true, Ordering::Relaxed);
         // Seeking away from the end resumes playback; a seek while paused stays paused.
         if std::mem::take(&mut self.finished) {
@@ -1554,6 +1665,7 @@ impl Session {
                 st.state = State::Playing;
             }
         });
+        succeeded
     }
 
     /// Positions the demuxer on the last keyframe at or before `target` and returns the time

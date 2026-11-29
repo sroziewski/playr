@@ -27,7 +27,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn path(self) -> &'static str {
+    pub(crate) fn path(self) -> &'static str {
         match self {
             Kind::Playlist => "playlist",
             Kind::Album => "album",

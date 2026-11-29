@@ -18,6 +18,8 @@ use crate::cookies::CookieJar;
 use crate::media::format_time;
 use crate::spotify_browse::{self, Channel, Filter, Item, Kind, Listing, Nav, Query, Recent};
 use crate::ui_thumbs::{Thumb, Thumbs};
+use crate::controls::{self, MARKS_WIDTH};
+use crate::library::{Category, Entry, Library, List};
 
 const THUMB: egui::Vec2 = egui::Vec2::new(72.0, 72.0);
 /// See the YouTube window's guard: the second click of a double click must not pause the
@@ -171,7 +173,7 @@ impl SpotifyBrowser {
 
     /// Draws the window. Returns the Spotify link picked to play. `playing` is the address
     /// playing now; `cookies` go along with the requests.
-    pub fn show(&mut self, ctx: &egui::Context, playing: &str, cookies: Option<Arc<CookieJar>>) -> Option<String> {
+    pub fn show(&mut self, ctx: &egui::Context, playing: &str, cookies: Option<Arc<CookieJar>>, library: &mut Library) -> Option<String> {
         if !self.open {
             return None;
         }
@@ -190,14 +192,14 @@ impl SpotifyBrowser {
             .default_size(vec2(760.0f32.min(size.x - 40.0), 620.0f32.min(size.y - 60.0)))
             .max_width(size.x - 16.0)
             .max_height(size.y - 16.0)
-            .show(ctx, |ui| picked = self.contents(ui, playing));
+            .show(ctx, |ui| picked = self.contents(ui, playing, library));
         if !open || picked.is_some() || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.close();
         }
         picked
     }
 
-    fn contents(&mut self, ui: &mut egui::Ui, playing: &str) -> Option<String> {
+    fn contents(&mut self, ui: &mut egui::Ui, playing: &str, library: &mut Library) -> Option<String> {
         let ctx = ui.ctx().clone();
         let mut picked = None;
         let mut action = None;
@@ -276,11 +278,20 @@ impl SpotifyBrowser {
         };
         scroll.show(ui, |ui| {
             for item in &view.listing.items {
-                let current = item.url() == playing;
+                let url = item.url();
+                let current = url == playing;
                 let link = item.channel.as_ref().filter(|c| shown_channel.as_deref() != Some(c.uri().as_str()));
-                match self.row(ui, item, current, now, link) {
-                    RowClick::Play => picked = Some(item.url()),
+                // Artists and podcasts open a page here rather than play, so they get no marks.
+                let marks = crate::library::spotify_item_markable(item.playable, item.as_channel().is_some())
+                    .then(|| (library.contains(List::Favourites, &url), library.contains(List::Later, &url)));
+                match self.row(ui, item, current, now, link, marks) {
+                    RowClick::Play => picked = Some(url),
                     RowClick::Open(c) => action = Some(Action::Channel(c)),
+                    RowClick::Mark(list) => {
+                        let subtitle = [item.kind.label(), item.subtitle.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+                        let entry = Entry::new(&url, &item.title, &subtitle, Category::Spotify, item.image.clone(), crate::cookies::now_unix());
+                        library.toggle(list, entry);
+                    }
                     RowClick::None => {}
                 }
             }
@@ -439,7 +450,7 @@ impl SpotifyBrowser {
         }
     }
 
-    fn row(&self, ui: &mut egui::Ui, item: &Item, current: bool, now: i64, link: Option<&Channel>) -> RowClick {
+    fn row(&self, ui: &mut egui::Ui, item: &Item, current: bool, now: i64, link: Option<&Channel>, marks: Option<(bool, bool)>) -> RowClick {
         let mut click = RowClick::None;
         let opens = item.as_channel();
         let enabled = item.playable || opens.is_some();
@@ -451,7 +462,8 @@ impl SpotifyBrowser {
                     self.thumbnail(ui, item);
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.set_width(ui.available_width());
+                        let room = if marks.is_some() { MARKS_WIDTH } else { 0.0 };
+                        ui.set_width((ui.available_width() - room).max(40.0));
                         let title = if current { format!("Playing: {}", item.title) } else { item.title.clone() };
                         let mut title = RichText::new(title).strong().size(15.0);
                         if !enabled {
@@ -485,6 +497,11 @@ impl SpotifyBrowser {
                             ui.add(egui::Label::new(RichText::new("Not available").italics().weak()).selectable(false));
                         }
                     });
+                    if let Some((favourite, later)) = marks
+                        && let Some(star) = controls::mark_icons(ui, favourite, later)
+                    {
+                        click = RowClick::Mark(if star { List::Favourites } else { List::Later });
+                    }
                 });
             });
         });
@@ -561,4 +578,7 @@ enum RowClick {
     None,
     Play,
     Open(Channel),
+    /// The favourite star or the watch-later clock.
+    Mark(List),
 }
+

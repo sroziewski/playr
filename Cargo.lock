@@ -2822,6 +2822,7 @@ dependencies = [
  "oxideav-mpeg4video",
  "quick-xml",
  "raw-window-handle",
+ "redb",
  "rfd",
  "rust_h264",
  "rust_h265",
@@ -3050,6 +3051,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "538895ccf2006b473aafbe8d72770e21038961ab67aae34f3c577485fc703a7d"
 dependencies = [
  "rustfft",
+]
+
+[[package]]
+name = "redb"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "11175cc688ba1b9d3cec4fe582fd82cb97e2a82e28ccc8101b7b8030a8003280"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

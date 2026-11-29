@@ -16,6 +16,8 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Key, RichText, S
 use crate::browse::{self, Arrival, Back, Channel, Item, Listing, Nav, Query, Recent, Request};
 use crate::media::format_time;
 use crate::ui_thumbs::{Thumb, Thumbs};
+use crate::controls::{self, MARKS_WIDTH};
+use crate::library::{Category, Entry, Library, List};
 
 const THUMB: egui::Vec2 = egui::Vec2::new(176.0, 99.0);
 /// After the window closes on a pick, clicks on the stage under it are ignored this long, so
@@ -165,7 +167,7 @@ impl Browser {
     }
 
     /// Draws the window. Returns the address of the video picked to play.
-    pub fn show(&mut self, ctx: &egui::Context, playing_id: Option<&str>) -> Option<String> {
+    pub fn show(&mut self, ctx: &egui::Context, playing_id: Option<&str>, library: &mut Library) -> Option<String> {
         if !self.open {
             return None;
         }
@@ -183,14 +185,14 @@ impl Browser {
             .default_size(vec2(760.0f32.min(size.x - 40.0), 620.0f32.min(size.y - 60.0)))
             .max_width(size.x - 16.0)
             .max_height(size.y - 16.0)
-            .show(ctx, |ui| picked = self.contents(ui, playing_id));
+            .show(ctx, |ui| picked = self.contents(ui, playing_id, library));
         if !open || picked.is_some() || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.close();
         }
         picked
     }
 
-    fn contents(&mut self, ui: &mut egui::Ui, playing_id: Option<&str>) -> Option<String> {
+    fn contents(&mut self, ui: &mut egui::Ui, playing_id: Option<&str>, library: &mut Library) -> Option<String> {
         let ctx = ui.ctx().clone();
         // Right to left, so the field takes what the button leaves: a field sized from the
         // window's width would widen a resizable window a little on every frame.
@@ -251,9 +253,16 @@ impl Browser {
         scroll.show(ui, |ui| {
             for item in &view.listing.items {
                 let current = playing_id == Some(item.id.as_str());
-                match self.row(ui, item, current, now, !in_channel) {
-                    RowClick::Play => picked = Some(item.url()),
+                let url = item.url();
+                let marks = (!item.upcoming).then(|| (library.contains(List::Favourites, &url), library.contains(List::Later, &url)));
+                match self.row(ui, item, current, now, !in_channel, marks) {
+                    RowClick::Play => picked = Some(url),
                     RowClick::Channel(c) => action = Some(Action::Channel(c)),
+                    RowClick::Mark(list) => {
+                        let subtitle = item.channel.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+                        let entry = Entry::new(&url, &item.title, &subtitle, Category::YouTube, Some(item.thumbnail_url()), crate::cookies::now_unix());
+                        library.toggle(list, entry);
+                    }
                     RowClick::None => {}
                 }
             }
@@ -393,7 +402,7 @@ impl Browser {
         }
     }
 
-    fn row(&self, ui: &mut egui::Ui, item: &Item, current: bool, now: i64, show_channel: bool) -> RowClick {
+    fn row(&self, ui: &mut egui::Ui, item: &Item, current: bool, now: i64, show_channel: bool, marks: Option<(bool, bool)>) -> RowClick {
         let mut click = RowClick::None;
         let background = ui.painter().add(egui::Shape::Noop);
         let inner = ui.scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
@@ -403,7 +412,8 @@ impl Browser {
                     self.thumbnail(ui, item);
                     ui.add_space(6.0);
                     ui.vertical(|ui| {
-                        ui.set_width(ui.available_width());
+                        let room = if marks.is_some() { MARKS_WIDTH } else { 0.0 };
+                        ui.set_width((ui.available_width() - room).max(40.0));
                         let title = if current { format!("Playing: {}", item.title) } else { item.title.clone() };
                         ui.add(egui::Label::new(RichText::new(title).strong().size(15.0)).wrap().selectable(false));
                         ui.add_space(2.0);
@@ -430,6 +440,11 @@ impl Browser {
                             ui.add(egui::Label::new(RichText::new("Upcoming: not started yet").italics().weak()).selectable(false));
                         }
                     });
+                    if let Some((favourite, later)) = marks
+                        && let Some(star) = controls::mark_icons(ui, favourite, later)
+                    {
+                        click = RowClick::Mark(if star { List::Favourites } else { List::Later });
+                    }
                 });
             });
         });
@@ -506,4 +521,7 @@ enum RowClick {
     None,
     Play,
     Channel(Channel),
+    /// The favourite star or the watch-later clock.
+    Mark(List),
 }
+
