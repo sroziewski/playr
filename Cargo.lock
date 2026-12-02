@@ -3826,9 +3826,12 @@ name = "playr"
 version = "0.1.0"
 dependencies = [
  "aes 0.9.4",
+ "aes-gcm",
  "cpal",
  "eframe",
  "embed-resource",
+ "getrandom 0.4.3",
+ "hmac 0.13.0",
  "ksni",
  "librespot-audio",
  "librespot-core",
@@ -3844,6 +3847,7 @@ dependencies = [
  "rustls-rustcrypto",
  "serde_json",
  "sha2 0.11.1",
+ "socket2",
  "symphonia",
  "symphonia-adapter-opus-rs",
  "tokio",

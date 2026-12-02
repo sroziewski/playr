@@ -8,12 +8,14 @@
 use std::io::Read;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+
+use crate::via_relay::{self, Relay};
 
 /// `PLAYR_SSH=<program>` runs that instead of the `ssh` on the path.
 pub const SSH_ENV: &str = "PLAYR_SSH";
@@ -26,11 +28,13 @@ pub struct Server {
     pub user: String,
     /// The private key file; only its path is kept, never its content.
     pub key: String,
+    /// Whether what goes through the tunnel is sealed with AES as well (see [`crate::via_relay`]).
+    pub encrypt: bool,
 }
 
 impl Server {
     /// What was typed into the window's fields, or what is wrong with it.
-    pub fn from_fields(host: &str, port: &str, user: &str, key: &str) -> Result<Self, String> {
+    pub fn from_fields(host: &str, port: &str, user: &str, key: &str, encrypt: bool) -> Result<Self, String> {
         let name = |value: &str, what: &str| -> Result<String, String> {
             let value = value.trim();
             // ssh would take a leading dash for an option.
@@ -46,7 +50,7 @@ impl Server {
         if key.is_empty() || !Path::new(&key).is_file() {
             return Err("choose a private key file that exists".into());
         }
-        Ok(Self { host, port, user, key })
+        Ok(Self { host, port, user, key, encrypt })
     }
 
     pub fn label(&self) -> String {
@@ -86,7 +90,8 @@ fn ssh_program() -> std::ffi::OsString {
 /// The `ssh` arguments of a tunnel to `server` whose SOCKS end is `local_port`.
 ///
 /// The remote command is `cat` on a pipe from playr, not `-N`: when playr goes away, however
-/// it does, the pipe closes, `cat` ends, and no `ssh` is left behind.
+/// it does, the pipe closes, `cat` ends, and no `ssh` is left behind. With encryption the
+/// helper of [`crate::via_relay`] is run instead and ends the same way.
 pub fn ssh_args(server: &Server, local_port: u16, known_hosts: &Path) -> Vec<String> {
     let option = |o: String| ["-o".to_string(), o];
     let mut args = vec!["-F".into(), "none".into(), "-T".into(), "-D".into(), format!("127.0.0.1:{local_port}")];
@@ -106,12 +111,17 @@ pub fn ssh_args(server: &Server, local_port: u16, known_hosts: &Path) -> Vec<Str
     ] {
         args.extend(option(o));
     }
-    args.extend(["--".into(), format!("{}@{}", server.user, server.host), "cat".into()]);
+    let command = if server.encrypt { via_relay::COMMAND } else { "cat" };
+    args.extend(["--".into(), format!("{}@{}", server.user, server.host), command.into()]);
     args
 }
 
 /// Why ssh gave up, from what it printed.
 pub fn ssh_failure(stderr: &str) -> String {
+    // Its own reason may be "Permission denied", which is not a refused sign-in.
+    if let Some(line) = stderr.lines().find(|l| l.starts_with("the server could not keep the key")) {
+        return line.trim().to_string();
+    }
     let lower = stderr.to_ascii_lowercase();
     if lower.contains("permission denied") {
         return "the server refused the user name or key (a key with a passphrase does not work here)".into();
@@ -121,6 +131,9 @@ pub fn ssh_failure(stderr: &str) -> String {
     }
     if lower.contains("unprotected private key") || lower.contains("bad permissions") {
         return "the private key file can be read by other users, so ssh refused it".into();
+    }
+    if lower.contains("python3") && (lower.contains("not found") || lower.contains("unknown command")) {
+        return "the server has no python3, which encrypting needs: install it there, or untick Encrypt".into();
     }
     let last = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("Warning: Permanently added"));
     last.unwrap_or("ssh stopped without saying why").to_string()
@@ -134,14 +147,14 @@ pub fn load(path: &Path) -> Option<Server> {
     let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let port = v.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0)?;
-    Some(Server { host: text("host")?, port, user: text("user")?, key: text("key")? })
+    Some(Server { host: text("host")?, port, user: text("user")?, key: text("key")?, encrypt: v.get("encrypt").and_then(Value::as_bool).unwrap_or(true) })
 }
 
 pub fn save(path: &Path, server: &Server) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot save the server: {e}"))?;
     }
-    let text = json!({ "host": server.host, "port": server.port, "user": server.user, "key": server.key }).to_string();
+    let text = json!({ "host": server.host, "port": server.port, "user": server.user, "key": server.key, "encrypt": server.encrypt }).to_string();
     std::fs::write(path, text).map_err(|e| format!("cannot save the server: {e}"))
 }
 
@@ -202,12 +215,16 @@ static COOKIES: Mutex<Option<PathBuf>> = Mutex::new(None);
 struct Tunnel {
     server: Server,
     child: Child,
+    /// Held open: its end is what ends the command on the server.
+    _stdin: Option<ChildStdin>,
+    relay: Option<Relay>,
 }
 
 impl Drop for Tunnel {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        self.relay = None;
     }
 }
 
@@ -226,9 +243,13 @@ pub fn server() -> Option<Server> {
     SERVER.lock().unwrap().clone()
 }
 
-fn pick_port() -> Result<(), String> {
+fn free_port() -> Result<u16, String> {
     let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).and_then(|l| l.local_addr());
-    PORT.store(free.map_err(|e| format!("no free local port: {e}"))?.port(), Ordering::SeqCst);
+    Ok(free.map_err(|e| format!("no free local port: {e}"))?.port())
+}
+
+fn pick_port() -> Result<(), String> {
+    PORT.store(free_port()?, Ordering::SeqCst);
     Ok(())
 }
 
@@ -353,9 +374,15 @@ pub fn ensure_for(url: &str, abort: &AtomicBool) -> Result<(), String> {
 fn open(server: &Server, port: u16, abort: &AtomicBool) -> Result<Tunnel, String> {
     let dir = crate::youtube::data_dir().ok_or("there is no folder for playr's data")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let key = match server.encrypt {
+        true => Some(via_relay::load_or_create_key(&via_relay::key_path().ok_or("there is no folder for the key")?)?),
+        false => None,
+    };
+    // With encryption the relay takes the port, and ssh one behind it.
+    let ssh_port = if key.is_some() { free_port()? } else { port };
     let mut cmd = Command::new(ssh_program());
-    cmd.args(ssh_args(server, port, &dir.join("ssh_known_hosts")));
-    cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.args(ssh_args(server, ssh_port, &dir.join("ssh_known_hosts")));
+    cmd.stdin(Stdio::piped()).stdout(if key.is_some() { Stdio::piped() } else { Stdio::null() }).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -370,8 +397,39 @@ fn open(server: &Server, port: u16, abort: &AtomicBool) -> Result<Tunnel, String
         let _ = stderr.read_to_end(&mut bytes);
         String::from_utf8_lossy(&bytes).into_owned()
     });
-    let mut tunnel = Tunnel { server: server.clone(), child };
+    let mut tunnel = Tunnel { server: server.clone(), child, _stdin: None, relay: None };
     let started = Instant::now();
+    if let Some(key) = key {
+        let (mut stdin, stdout) = (tunnel.child.stdin.take().expect("piped"), tunnel.child.stdout.take().expect("piped"));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let helper = via_relay::start_helper(&key, &mut stdin, stdout);
+            let _ = tx.send((helper, stdin));
+        });
+        let (helper, stdin) = loop {
+            match rx.recv_timeout(Duration::from_millis(50)) {
+                Ok((Ok(helper), stdin)) => break (helper, stdin),
+                // The pipe broke: ssh, about to end, says why.
+                Ok((Err(e), stdin)) => {
+                    drop(stdin);
+                    let given = Instant::now();
+                    while matches!(tunnel.child.try_wait(), Ok(None)) && given.elapsed() < Duration::from_secs(2) {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    let _ = tunnel.child.kill();
+                    let said = said.join().unwrap_or_default();
+                    let answered = e.kind() == std::io::ErrorKind::InvalidData;
+                    return Err(if answered && said.trim().is_empty() { e.to_string() } else { ssh_failure(&said) });
+                }
+                Err(_) if abort.load(Ordering::Relaxed) || current_abort() || !is_on() => return Err("cancelled".into()),
+                Err(_) if started.elapsed() > CONNECT_WAIT => return Err("the server did not answer in time".into()),
+                Err(_) => {}
+            }
+        };
+        tunnel._stdin = Some(stdin);
+        tunnel.relay = Some(Relay::start(port, key, ssh_port, helper)?);
+        return Ok(tunnel);
+    }
     loop {
         if let Ok(Some(_)) = tunnel.child.try_wait() {
             return Err(ssh_failure(&said.join().unwrap_or_default()));

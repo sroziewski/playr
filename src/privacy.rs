@@ -7,6 +7,9 @@
 //! from HTTPS back to HTTP; with it off, playr falls back to plain HTTP. Addresses on this
 //! computer (`localhost`, `127.0.0.1`, `[::1]`) never cross the network and are left alone.
 //!
+//! The few radio stations of the menu marked as without https are the exception: they play
+//! unencrypted, with a warning (see [`crate::radio::Station::plain`]).
+//!
 //! The site's name still shows: the DNS lookup and the TLS handshake carry the host name.
 
 use std::path::{Path, PathBuf};
@@ -58,7 +61,7 @@ pub struct Attempt {
 
 /// The ways to fetch `url`, in order, under the current setting.
 pub fn attempts(url: &str) -> Vec<Attempt> {
-    attempts_with(url, https_only())
+    attempts_with(url, https_only() && !crate::radio::is_plain(url))
 }
 
 pub fn attempts_with(url: &str, strict: bool) -> Vec<Attempt> {
@@ -89,7 +92,7 @@ pub fn refused(url: &str, why: &str) -> String {
 /// Runs `fetch` for each of [`attempts`] until one succeeds. When every one fails under the
 /// encrypted-only setting, the error says so.
 pub fn fetch<T>(url: &str, mut fetch: impl FnMut(&Attempt) -> Result<T, String>) -> Result<T, String> {
-    let strict = https_only();
+    let strict = https_only() && !crate::radio::is_plain(url);
     let mut first_error = None;
     for attempt in attempts_with(url, strict) {
         match fetch(&attempt) {

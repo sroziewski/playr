@@ -8,7 +8,6 @@ use eframe::egui::{self, Align2, Color32, Key};
 
 use crate::via::{self, Server};
 
-#[derive(Default)]
 pub struct ViaWindow {
     open: bool,
     host: String,
@@ -16,10 +15,29 @@ pub struct ViaWindow {
     user: String,
     key: String,
     cookies: String,
+    encrypt: bool,
     error: Option<String>,
     connecting: Option<Receiver<Result<(), String>>>,
     connected: Option<Result<(), String>>,
     switched: bool,
+}
+
+impl Default for ViaWindow {
+    fn default() -> Self {
+        Self {
+            open: false,
+            host: String::new(),
+            port: String::new(),
+            user: String::new(),
+            key: String::new(),
+            cookies: String::new(),
+            encrypt: true,
+            error: None,
+            connecting: None,
+            connected: None,
+            switched: false,
+        }
+    }
 }
 
 impl ViaWindow {
@@ -39,7 +57,7 @@ impl ViaWindow {
 
     fn ask(&mut self) {
         if let Some(s) = via::server().or_else(|| via::settings_path().and_then(|p| via::load(&p))) {
-            (self.host, self.port, self.user, self.key) = (s.host, s.port.to_string(), s.user, s.key);
+            (self.host, self.port, self.user, self.key, self.encrypt) = (s.host, s.port.to_string(), s.user, s.key, s.encrypt);
         } else if self.port.is_empty() {
             self.port = "22".into();
         }
@@ -86,7 +104,7 @@ impl ViaWindow {
                     ui.weak("not connected; reconnects with what opens next");
                 }
                 Some(Ok(())) => {
-                    ui.colored_label(Color32::from_rgb(30, 215, 96), "connected");
+                    ui.colored_label(Color32::from_rgb(30, 215, 96), if via::server().is_some_and(|s| s.encrypt) { "connected, encrypted" } else { "connected" });
                 }
                 Some(Err(e)) => {
                     ui.colored_label(Color32::from_rgb(255, 120, 120), e);
@@ -136,6 +154,11 @@ impl ViaWindow {
                     }
                 });
                 ui.end_row();
+                ui.label("Encryption");
+                ui.checkbox(&mut self.encrypt, "Encrypt links with AES-256").on_hover_text(
+                    "A second lock inside the SSH tunnel, for the links and all their data. playr makes the key once and gives it to your server. The server needs python3. It does not cover the way from your server to the website.",
+                );
+                ui.end_row();
             });
             if let Some(e) = &self.error {
                 ui.colored_label(Color32::from_rgb(255, 120, 120), e);
@@ -155,7 +178,7 @@ impl ViaWindow {
     }
 
     fn accept(&mut self, ctx: &egui::Context) -> Result<(), String> {
-        let server = Server::from_fields(&self.host, &self.port, &self.user, &self.key)?;
+        let server = Server::from_fields(&self.host, &self.port, &self.user, &self.key, self.encrypt)?;
         let cookies = via::cookies_from_field(&self.cookies)?;
         if let Some(path) = via::settings_path() {
             via::save(&path, &server)?;

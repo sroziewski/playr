@@ -1102,16 +1102,16 @@ Click the tray icon to bring playr back").clicked() {
         let playing = status.source.as_str();
         if self.radio_query.trim().is_empty() {
             for section in radio::sections() {
+                if radio::is_polish(section) {
+                    continue;
+                }
                 if std::ptr::eq(section, &radio::RUSSIAN) {
                     ui.separator();
+                    self.polish_menu(ui, playing);
                 }
                 let current = section.contains(playing);
                 let label = if current { format!("● {}", section.name) } else { section.name.to_string() };
-                ui.menu_button(label, |ui| {
-                    for station in section.stations {
-                        self.station_button(ui, station, None, playing);
-                    }
-                });
+                ui.menu_button(label, |ui| self.section_stations(ui, section, playing));
             }
             return;
         }
@@ -1127,15 +1127,35 @@ Click the tray icon to bring playr back").clicked() {
         });
     }
 
+    fn polish_menu(&self, ui: &mut egui::Ui, playing: &str) {
+        let mark = |current: bool, name: &str| if current { format!("● {name}") } else { name.to_string() };
+        let current = radio::POLISH.iter().any(|s| s.contains(playing));
+        ui.menu_button(mark(current, radio::POLISH_NAME), |ui| {
+            for section in radio::POLISH {
+                ui.menu_button(mark(section.contains(playing), section.name), |ui| self.section_stations(ui, section, playing));
+            }
+        });
+    }
+
+    fn section_stations(&self, ui: &mut egui::Ui, section: &radio::Section, playing: &str) {
+        egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+            for station in section.stations {
+                self.station_button(ui, station, None, playing);
+            }
+        });
+    }
+
     fn station_button(&self, ui: &mut egui::Ui, station: &Station, section: Option<&str>, playing: &str) {
         let current = station.url == playing;
         let mut job = egui::text::LayoutJob::default();
-        let name = if current { RichText::new(station.name).strong() } else { RichText::new(station.name) };
+        let label = if station.plain { format!("\u{1f513} {}", station.name) } else { station.name.to_string() };
+        let tip = if station.plain { format!("{}\nNot encrypted: the network can see what is playing.", station.url) } else { station.url.to_string() };
+        let name = if current { RichText::new(label).strong() } else { RichText::new(label) };
         name.append_to(&mut job, ui.style(), egui::FontSelection::Default, egui::Align::Center);
         if let Some(section) = section {
             RichText::new(format!("   {section}")).weak().small().append_to(&mut job, ui.style(), egui::FontSelection::Default, egui::Align::Center);
         }
-        if ui.add(egui::Button::selectable(current, job)).on_hover_text(station.url).clicked() {
+        if ui.add(egui::Button::selectable(current, job)).on_hover_text(tip).clicked() {
             self.player.open(station.url);
             ui.close();
         }

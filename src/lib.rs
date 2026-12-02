@@ -49,5 +49,6 @@ pub mod ui_thumbs;
 pub mod ui_via;
 pub mod vdec;
 pub mod via;
+pub mod via_relay;
 pub mod video_gl;
 pub mod youtube;
