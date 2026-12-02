@@ -206,7 +206,7 @@ fn full_hd_pictures_are_shown_at_their_own_timestamps_during_playback() {
 }
 
 #[test]
-fn seek_resumes_at_the_target_or_at_the_keyframe_when_that_is_more_than_3_s_before_it() {
+fn seek_resumes_at_the_target_up_to_5_s_after_its_keyframe() {
     // h264_longgop_aac.mp4: 10 s at 25 fps, keyframes at 0 s and 5 s only.
     let s = start();
     let reference = read_framecrc("h264_longgop_aac.mp4");
@@ -214,22 +214,25 @@ fn seek_resumes_at_the_target_or_at_the_keyframe_when_that_is_more_than_3_s_befo
     // Paused, the position after a seek is exactly where playback will resume.
     s.player.toggle_pause();
     assert!(s.player.shared.is_paused());
+    let duration = s.player.shared.status().duration.expect("duration");
+    assert!(duration > 10.01 && duration < 10.05, "{duration}");
 
     // (target, where playback resumes, first picture shown)
     let cases = [
         (7.0, 7.0, 7.0),
         (6.93, 6.93, 6.96),
-        (4.0, 0.0, 0.0),
+        (4.0, 4.0, 4.0),
         (8.0, 8.0, 8.0),
-        (8.04, 5.0, 5.0),
+        (8.04, 8.04, 8.04),
         (3.0, 3.0, 3.0),
-        (3.04, 0.0, 0.0),
-        // The end is clamped to a quarter second before the duration, 4.75 s after a keyframe.
-        (100.0, 5.0, 5.0),
+        (3.04, 3.04, 3.04),
+        // The end is clamped to a quarter second before the duration (10.02 s, the sound being
+        // a little longer than the picture), 4.77 s after a keyframe.
+        (100.0, duration - 0.25, 9.8),
         (-5.0, 0.0, 0.0),
         (5.0, 5.0, 5.0),
         // A small step back from 5.0 has to land earlier, not on the same keyframe again.
-        (4.9, 0.0, 0.0),
+        (4.9, 4.9, 4.92),
         (2.0, 2.0, 2.0),
         (1.9, 1.9, 1.92),
     ];
@@ -253,7 +256,7 @@ fn seek_resumes_at_the_target_or_at_the_keyframe_when_that_is_more_than_3_s_befo
 
 #[test]
 fn matroska_seek_resumes_at_the_target() {
-    // h264_vorbis.mkv has a single keyframe at 0 s, so every target is within 3 s of it.
+    // h264_vorbis.mkv has a single keyframe at 0 s, so every target is within 12 s of it.
     let s = start();
     let reference = read_framecrc("h264_vorbis.mkv");
     let status = s.open(&path_of("h264_vorbis.mkv"));
@@ -1082,6 +1085,7 @@ fn a_seek_the_file_cannot_satisfy_ends_playback_with_a_note_and_a_later_seek_res
     let ended = wait_for_state(&s.player, State::Ended, Duration::from_secs(15));
     assert_eq!(ended.notes, ["seek position is past the end"]);
     assert_eq!(ended.error, None);
+    assert_eq!((s.player.shared.seeking_to(), s.player.shared.audio.is_held()), (None, false), "the hold outlived the failed seek");
     let position = s.player.shared.position();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(s.player.shared.position(), position, "the clock runs on after the failed seek");
@@ -1134,6 +1138,633 @@ fn video_that_never_decodes_is_noted_while_the_audio_plays() {
     assert!(status.notes[0].starts_with("video cannot be decoded (") && status.notes[0].ends_with(')'), "{:?}", status.notes);
     let end = s.player.shared.position();
     assert!((3.8..=4.4).contains(&end), "position at the end is {end}; the audio is 4 s long");
+}
+
+// ---------------------------------------------------------------------------------------------
+// A jump holds time at its target until its picture and some sound are there.
+
+/// Stops the pipeline thread where it asks the window to repaint (after a status change, the
+/// first picture into an empty queue, or the end of a hold), so a jump stays at that stage.
+#[derive(Default)]
+struct Gate {
+    state: Mutex<GateState>,
+    changed: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    closed: bool,
+    permits: usize,
+    arrivals: usize,
+    waiting: bool,
+}
+
+impl Gate {
+    fn pass(&self) {
+        if std::thread::current().name() != Some("playr-pipeline") {
+            return;
+        }
+        let mut state = self.state.lock().unwrap();
+        if !state.closed {
+            return;
+        }
+        state.arrivals += 1;
+        state.waiting = true;
+        self.changed.notify_all();
+        while state.closed && state.permits == 0 {
+            state = self.changed.wait(state).unwrap();
+        }
+        state.permits = state.permits.saturating_sub(1);
+        state.waiting = false;
+        self.changed.notify_all();
+    }
+
+    fn close(&self) {
+        self.state.lock().unwrap().closed = true;
+    }
+
+    fn open(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.closed = false;
+        state.permits = 0;
+        self.changed.notify_all();
+    }
+
+    fn waiting(&self) -> bool {
+        self.state.lock().unwrap().waiting
+    }
+
+    /// Lets the stopped thread run on, without waiting for its next repaint.
+    fn let_through(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.permits = 1;
+        state.waiting = false;
+        self.changed.notify_all();
+    }
+
+    /// Lets the stopped thread run to its next repaint.
+    fn step(&self) {
+        let mut state = self.state.lock().unwrap();
+        assert!(state.closed && state.waiting, "the pipeline is not stopped at the gate");
+        let before = state.arrivals;
+        state.permits += 1;
+        self.changed.notify_all();
+        let (state, timeout) = self
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(10), |s| s.arrivals == before)
+            .unwrap();
+        drop(state);
+        assert!(!timeout.timed_out(), "the pipeline did not reach its next repaint");
+    }
+}
+
+struct Gated {
+    gate: std::sync::Arc<Gate>,
+    s: Session,
+}
+
+impl Drop for Gated {
+    fn drop(&mut self) {
+        self.gate.open();
+    }
+}
+
+fn start_gated() -> Gated {
+    let device = AUDIO_DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let gate = std::sync::Arc::new(Gate::default());
+    let in_repaint = gate.clone();
+    let player = Player::new(Box::new(move || in_repaint.pass()));
+    player.shared.audio.set_volume(0.0);
+    Gated { gate, s: Session { player, _device: device } }
+}
+
+impl Gated {
+    fn player(&self) -> &Player {
+        &self.s.player
+    }
+
+    /// Opens a file with a picture, lets it play a little, jumps to 1 s and stops the pipeline
+    /// where playback has just gone on from there: time runs, pictures (and sound) are queued.
+    fn play_and_stop_the_pipeline(&self, target: &str) {
+        let status = self.s.open(target);
+        assert_eq!((status.state, status.seekable), (State::Playing, true), "{status:?}");
+        wait_for(self.player(), "playback to get going", Duration::from_secs(15), || {
+            self.player().shared.take_due_frame();
+            (self.player().shared.position() > 0.3).then_some(())
+        });
+        // The only sure repaint of a running playback is the one at the end of a hold.
+        self.stop_after_a_jump(1.0);
+        for _ in 0..20 {
+            if self.player().shared.seeking_to().is_none() {
+                break;
+            }
+            self.gate.step();
+        }
+        self.assert_no_hold("before the jump under test");
+        assert!(!self.player().shared.is_paused());
+    }
+
+    /// Stops the pipeline right after it has carried out a jump to `to`.
+    fn stop_after_a_jump(&self, to: f64) {
+        self.gate.close();
+        self.player().seek(to);
+        wait_for(self.player(), "the pipeline to stop at the gate", Duration::from_secs(10), || self.gate.waiting().then_some(()));
+    }
+
+    /// Plays on to the end and stops the pipeline where it has just found the end.
+    fn stop_where_playback_ends(&self) {
+        self.gate.close();
+        wait_for(self.player(), "the end", Duration::from_secs(20), || {
+            self.player().shared.take_due_frame();
+            if !self.gate.waiting() {
+                return None;
+            }
+            if self.player().shared.status().state == State::Ended {
+                return Some(());
+            }
+            self.gate.let_through();
+            None
+        });
+    }
+
+    fn step_to_the_picture(&self) -> VideoFrame {
+        for _ in 0..20 {
+            if let (Some(frame), _) = self.player().shared.take_due_frame() {
+                return frame;
+            }
+            self.gate.step();
+        }
+        panic!("no picture after 20 repaints");
+    }
+
+    fn assert_stands_at(&self, target: f64, window: Duration, what: &str) {
+        let shared = &self.player().shared;
+        let started = Instant::now();
+        while started.elapsed() < window {
+            assert_eq!((shared.position(), shared.seeking_to(), shared.audio.is_held()), (target, Some(target), true), "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Time goes on from `target`: the first reading after it is close, and none is earlier.
+    fn assert_goes_on_from(&self, target: f64, what: &str) {
+        let shared = &self.player().shared;
+        let mut last = target;
+        let mut first_moved = None;
+        wait_for(self.player(), &format!("{what}: 0.5 s past {target}"), Duration::from_secs(10), || {
+            shared.take_due_frame();
+            let now = shared.position();
+            assert!(now >= last - 0.002, "{what}: time went back from {last} to {now}");
+            if now > target {
+                first_moved.get_or_insert(now);
+            }
+            last = now;
+            (now >= target + 0.5).then_some(())
+        });
+        let first = first_moved.expect("moved");
+        assert!(first < target + 0.3, "{what}: time jumped from {target} to {first} when the hold ended");
+        self.assert_no_hold(what);
+    }
+
+    fn assert_no_hold(&self, what: &str) {
+        let shared = &self.player().shared;
+        assert_eq!((shared.seeking_to(), shared.audio.is_held()), (None, false), "{what}: the hold did not end");
+    }
+}
+
+#[test]
+fn a_jump_shows_its_time_at_once_and_goes_on_with_its_picture_and_sound_when_they_are_ready() {
+    let g = start_gated();
+    let reference = read_framecrc("h264_longgop_aac.mp4");
+    g.play_and_stop_the_pipeline(&path_of("h264_longgop_aac.mp4"));
+    let shared = &g.player().shared;
+
+    g.player().seek(7.0);
+
+    // Not landed: the picture queued before the jump is long due at 7 s, and stays hidden.
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(500) {
+        assert_eq!((shared.position(), shared.seeking_to()), (7.0, Some(7.0)));
+        let (frame, next) = shared.take_due_frame();
+        assert_eq!((frame.map(|f| f.pts), next), (None, None), "a picture from before the jump");
+        assert_eq!((shared.audio.is_held(), shared.audio.is_paused()), (true, false));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let frame = g.step_to_the_picture();
+    assert!((frame.pts - 7.0).abs() <= 0.001, "first picture at {}", frame.pts);
+    assert_eq!(picture_fault(&frame, &reference), None);
+    g.assert_stands_at(7.0, Duration::from_millis(300), "with its picture shown, before its sound is there");
+
+    for _ in 0..20 {
+        if shared.seeking_to().is_none() {
+            break;
+        }
+        g.gate.step();
+    }
+    // 0.3 s was queued at the release; the device may have taken a few buffers since.
+    let queued = shared.audio.buffered_secs();
+    assert!(queued >= 0.2, "time went on with only {queued:.3} s of sound queued");
+    g.gate.open();
+    g.assert_goes_on_from(7.0, "after the jump");
+}
+
+#[test]
+fn the_time_shown_for_a_jump_is_clamped_to_the_file_and_the_last_of_several_jumps_counts() {
+    let g = start_gated();
+    g.play_and_stop_the_pipeline(&path_of("h264_longgop_aac.mp4"));
+    let shared = &g.player().shared;
+    let duration = shared.status().duration.expect("duration");
+    assert!((duration - 10.0).abs() < 0.1, "{duration}");
+
+    // Infinity and NaN are no time at all: the start.
+    let cases = [
+        (3.3, 3.3),
+        (100.0, duration - 0.25),
+        (duration - 0.25, duration - 0.25),
+        (-5.0, 0.0),
+        (f64::NAN, 0.0),
+        (f64::INFINITY, 0.0),
+        (f64::NEG_INFINITY, 0.0),
+        (2.0, 2.0),
+        (7.0, 7.0),
+    ];
+    for (to, target) in cases {
+        g.player().seek(to);
+        assert_eq!((shared.position(), shared.seeking_to()), (target, Some(target)), "seek({to})");
+    }
+
+    g.gate.open();
+    let frame = next_frame(g.player());
+    assert!((frame.pts - 7.0).abs() <= 0.001, "first picture at {}, expected the last jump's", frame.pts);
+    g.assert_goes_on_from(7.0, "after the last jump");
+}
+
+#[test]
+fn an_older_jump_that_finishes_leaves_the_newer_one_holding() {
+    // As in a_seek_the_file_cannot_satisfy...: 2.9 s cannot be reached, and the note saying so
+    // is where the older jump is stopped, before it ends its own hold.
+    let whole = fixture_bytes("sine.flac");
+    let path = tmp_file("player_cut_older_jump.flac", &whole[..whole.len() * 6 / 10]);
+    let g = start_gated();
+    assert_eq!(g.s.open(path.to_str().unwrap()).state, State::Playing);
+    let shared = &g.player().shared;
+    wait_for(g.player(), "playback to get going", Duration::from_secs(15), || (shared.position() > 0.2).then_some(()));
+    g.gate.close();
+    g.player().seek(2.9);
+    wait_for(g.player(), "the older jump to fail", Duration::from_secs(10), || g.gate.waiting().then_some(()));
+    assert_eq!(shared.status().notes, ["seek position is past the end"]);
+    g.assert_stands_at(2.75, Duration::ZERO, "the older jump");
+
+    g.player().seek(0.5);
+    g.gate.step();
+
+    g.assert_stands_at(0.5, Duration::from_millis(300), "once the older jump has finished");
+    g.gate.open();
+    g.assert_goes_on_from(0.5, "the newer jump");
+    let status = shared.status();
+    assert_eq!((status.state, shared.is_paused()), (State::Playing, false), "{status:?}");
+}
+
+#[test]
+fn without_sound_at_the_target_time_still_goes_on_from_it() {
+    let cases = [
+        ("no sound at all (wall clock)", "dash_video.mp4", 5.0),
+        ("the sound ended before", "h264_16s_audio_2s.mp4", 10.0),
+        ("the sound has a hole", "h264_16s_audio_from_14s.mp4", 5.0),
+    ];
+    for (what, file, target) in cases {
+        let g = start_gated();
+        g.play_and_stop_the_pipeline(&path_of(file));
+
+        g.player().seek(target);
+
+        g.assert_stands_at(target, Duration::from_millis(300), &format!("{what}: not landed"));
+        let frame = g.step_to_the_picture();
+        assert!((frame.pts - target).abs() <= 0.001, "{what}: first picture at {}", frame.pts);
+        // Wall time passes here; none of it may show when the hold ends.
+        g.assert_stands_at(target, Duration::from_millis(600), &format!("{what}: landed"));
+        g.gate.open();
+        g.assert_goes_on_from(target, what);
+    }
+}
+
+#[test]
+fn a_jump_in_a_file_without_a_picture_waits_for_its_sound() {
+    let g = start_gated();
+    assert_eq!(g.s.open(&path_of("sine.wav")).state, State::Playing);
+    let shared = &g.player().shared;
+    wait_for(g.player(), "playback to get going", Duration::from_secs(15), || (shared.position() > 0.2).then_some(()));
+    g.gate.close();
+
+    g.player().seek(1.5);
+
+    wait_for(g.player(), "the jump to land", Duration::from_secs(10), || g.gate.waiting().then_some(()));
+    g.assert_stands_at(1.5, Duration::from_millis(400), "landed, no sound yet");
+    g.gate.step();
+    let queued = shared.audio.buffered_secs();
+    assert!(queued >= 0.2, "time went on with only {queued:.3} s of sound queued");
+    g.gate.open();
+    g.assert_goes_on_from(1.5, "the sound");
+}
+
+#[test]
+fn a_jump_while_paused_shows_its_picture_and_stays_paused_without_a_hold() {
+    let g = start_gated();
+    assert_eq!(g.s.open(&path_of("h264_longgop_aac.mp4")).state, State::Playing);
+    g.player().toggle_pause();
+    let shared = &g.player().shared;
+    g.stop_after_a_jump(1.0);
+
+    g.player().seek(7.0);
+
+    assert_eq!((shared.position(), shared.seeking_to(), shared.is_paused()), (7.0, Some(7.0), true));
+    g.gate.open();
+    let frame = next_frame(g.player());
+    assert!((frame.pts - 7.0).abs() <= 0.001, "first picture at {}", frame.pts);
+    wait_for(g.player(), "the hold to end", Duration::from_secs(10), || shared.seeking_to().is_none().then_some(()));
+    g.assert_no_hold("paused");
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!((shared.position(), shared.is_paused(), shared.status().state), (7.0, true, State::Playing));
+
+    g.player().toggle_pause();
+    g.assert_goes_on_from(7.0, "unpaused");
+}
+
+#[test]
+fn a_jump_at_the_end_resumes_playback_and_one_to_the_end_plays_out() {
+    let g = start_gated();
+    assert_eq!(g.s.open(&path_of("h264_aac.mp4")).state, State::Playing);
+    let shared = &g.player().shared;
+    let duration = shared.status().duration.expect("duration");
+    g.stop_after_a_jump(1.0);
+
+    g.player().seek(100.0);
+    assert_eq!(shared.seeking_to(), Some(duration - 0.25));
+    g.gate.open();
+    let (ended, _) = play_to_the_finish(g.player(), Duration::from_secs(15));
+    assert_eq!(ended.state, State::Ended, "{ended:?}");
+    g.assert_no_hold("at the end");
+
+    g.player().seek(0.5);
+    g.assert_goes_on_from(0.5, "from the end");
+    assert_eq!((shared.status().state, shared.is_paused()), (State::Playing, false));
+}
+
+#[test]
+fn a_jump_asked_for_as_the_end_is_found_holds_and_play_pause_does_not_turn_it_into_a_restart() {
+    for press_play_pause in [false, true] {
+        let g = start_gated();
+        assert_eq!(g.s.open(&path_of("h264_aac.mp4")).state, State::Playing);
+        let shared = &g.player().shared;
+        g.stop_where_playback_ends();
+
+        g.player().seek(0.5);
+        assert_eq!(shared.status().state, State::Ended, "the jump has not been carried out");
+        if press_play_pause {
+            g.player().toggle_pause();
+        }
+
+        g.assert_stands_at(0.5, Duration::from_millis(200), &format!("play/pause pressed: {press_play_pause}"));
+        g.gate.open();
+        g.assert_goes_on_from(0.5, &format!("play/pause pressed: {press_play_pause}"));
+    }
+}
+
+#[test]
+fn a_list_does_not_advance_when_a_jump_is_asked_for_as_the_end_of_an_entry_is_found() {
+    let g = start_gated();
+    let list = m3u_of("player_jump_as_the_end_is_found.m3u", &["h264_2s_audio_1s.mp4", "h264_aac.mp4"]);
+    assert_eq!(g.s.open(&list).state, State::Playing);
+    let shared = &g.player().shared;
+    g.stop_where_playback_ends();
+
+    g.player().seek(0.4);
+    g.gate.open();
+
+    g.assert_goes_on_from(0.4, "the jump");
+    assert_eq!((shared.status().state, shared.status().entry), (State::Playing, 0), "the list went on to the next entry");
+}
+
+#[test]
+fn losing_the_device_during_a_jump_does_not_leave_it_holding() {
+    for landed in [false, true] {
+        let what = format!("landed: {landed}");
+        let g = start_gated();
+        g.play_and_stop_the_pipeline(&path_of("h264_longgop_aac.mp4"));
+        g.player().seek(7.0);
+        if landed {
+            g.step_to_the_picture();
+        }
+
+        g.player().shared.audio.flag_device_error();
+
+        g.assert_stands_at(7.0, Duration::from_millis(200), &what);
+        g.gate.open();
+        g.assert_goes_on_from(7.0, &what);
+    }
+}
+
+/// A gated player whose store holds a resume point of 5.2 s for the 16 s file.
+fn start_gated_with_a_resume_point(name: &str) -> (Gated, String) {
+    let store = tmp_file(name, b"");
+    std::fs::remove_file(&store).unwrap();
+    let target = path_of("h264_16s_aac.mp4");
+    playr::resume::ResumeStore::open(&store).expect("a fresh store").record(&target, None, 5.2, Some(16.0), 1_800_000_000);
+    let device = AUDIO_DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let gate = std::sync::Arc::new(Gate::default());
+    let in_repaint = gate.clone();
+    let player = Player::with_files(Box::new(move || in_repaint.pass()), None, Some(store));
+    player.shared.audio.set_volume(0.0);
+    (Gated { gate, s: Session { player, _device: device } }, target)
+}
+
+#[test]
+fn the_hold_of_a_resumed_playback_ends() {
+    let (g, target) = start_gated_with_a_resume_point("player_resume_hold.redb");
+
+    assert_eq!(g.s.open(&target).state, State::Playing);
+    wait_for(g.player(), "the resume note", Duration::from_secs(10), || {
+        (g.player().shared.status().notes == ["Continued from 0:05 (Home: from the start)"]).then_some(())
+    });
+
+    g.assert_goes_on_from(5.2, "the resume");
+}
+
+#[test]
+fn a_jump_made_while_a_file_opens_wins_over_its_resume_point() {
+    let (g, target) = start_gated_with_a_resume_point("player_jump_over_resume.redb");
+    let shared = &g.player().shared;
+    g.gate.close();
+    g.player().open(target.clone());
+    wait_for(g.player(), "the file to be open, its resume point not yet looked up", Duration::from_secs(10), || {
+        if !g.gate.waiting() {
+            return None;
+        }
+        let status = shared.status();
+        if status.source == target && status.state == State::Playing {
+            return Some(());
+        }
+        g.gate.let_through();
+        None
+    });
+    assert_eq!(shared.seeking_to(), None);
+
+    g.player().seek(2.0);
+    g.gate.step();
+
+    g.assert_stands_at(2.0, Duration::from_millis(200), "while the resume point is sought");
+    g.gate.open();
+    g.assert_goes_on_from(2.0, "the jump");
+}
+
+/// A download that breaks off is not the end of the media.
+#[test]
+fn a_download_cut_short_is_noted() {
+    let server = RadioServer::start(fixture_bytes("radio.mp3"));
+    let s = start();
+
+    let opened = s.open(&server.url("/cut.mp3"));
+    assert_eq!(opened.state, State::Playing, "{opened:?}");
+    let (ended, _) = play_to_the_finish(&s.player, Duration::from_secs(30));
+
+    assert_eq!(ended.notes.iter().filter(|n| n.starts_with("stopped early: ")).count(), 1, "{ended:?}");
+}
+
+fn missing_file() -> String {
+    format!("{}/no_such_file.mp4", env!("CARGO_TARGET_TMPDIR"))
+}
+
+#[test]
+fn stopping_opening_something_else_or_failing_ends_the_hold() {
+    let other = path_of("sine.wav");
+    let missing = missing_file();
+    let cases = [("stop", None, State::Idle), ("open another file", Some(&other), State::Playing), ("open a missing file", Some(&missing), State::Failed)];
+    for (what, target, state) in cases {
+        let g = start_gated();
+        g.play_and_stop_the_pipeline(&path_of("h264_longgop_aac.mp4"));
+        g.player().seek(7.0);
+        assert_eq!(g.player().shared.seeking_to(), Some(7.0), "{what}");
+
+        match target {
+            None => g.player().stop(),
+            Some(t) => g.player().open(t.clone()),
+        }
+        g.gate.open();
+
+        let source = target.cloned().unwrap_or_default();
+        wait_for(g.player(), &format!("{what}: {state:?}"), Duration::from_secs(15), || {
+            let status = g.player().shared.status();
+            (status.source == source && status.state == state).then_some(())
+        });
+        g.assert_no_hold(what);
+        if state == State::Playing {
+            g.assert_goes_on_from(0.0, what);
+        }
+    }
+}
+
+#[test]
+fn a_jump_with_nothing_to_jump_in_holds_nothing() {
+    let g = start_gated();
+    g.player().seek(5.0);
+    g.assert_no_hold("idle");
+
+    // Sent along with an open that fails.
+    let missing = missing_file();
+    g.player().open(missing.clone());
+    g.player().seek(5.0);
+    wait_for(g.player(), "the failure", Duration::from_secs(10), || {
+        let status = g.player().shared.status();
+        (status.source == missing && status.state == State::Failed).then_some(())
+    });
+    wait_for(g.player(), "the hold to end", Duration::from_secs(5), || g.player().shared.seeking_to().is_none().then_some(()));
+    std::thread::sleep(Duration::from_millis(200));
+    g.assert_no_hold("failed");
+    g.player().seek(5.0);
+    g.assert_no_hold("a jump after the failure");
+
+    // A download that cannot be jumped in plays on.
+    let server = RadioServer::start(fixture_bytes("radio.mp3"));
+    let status = g.s.open(&server.url("/plain.mp3"));
+    assert_eq!((status.state, status.seekable), (State::Playing, false), "{status:?}");
+    let shared = &g.player().shared;
+    wait_for(g.player(), "playback to get going", Duration::from_secs(15), || (shared.position() > 0.2).then_some(()));
+    let before = shared.position();
+    g.player().seek(3.0);
+    g.assert_no_hold("not seekable");
+    let after = shared.position();
+    assert!((before..before + 0.3).contains(&after), "the time went from {before} to {after}");
+    g.assert_goes_on_from(after, "not seekable");
+}
+
+#[test]
+fn a_list_entry_at_its_end_neither_ends_nor_advances_while_a_jump_has_not_landed() {
+    let g = start_gated();
+    let list = m3u_of("player_jump_at_the_end.m3u", &["h264_2s_audio_1s.mp4", "h264_aac.mp4"]);
+    g.play_and_stop_the_pipeline(&list);
+    let shared = &g.player().shared;
+    // The last quarter second: six pictures fill the queue, and no sound is left to wait for.
+    g.player().seek(100.0);
+    for _ in 0..20 {
+        if shared.seeking_to().is_none() {
+            break;
+        }
+        g.gate.step();
+    }
+    g.assert_no_hold("stopped right after the hold ended");
+    // The pipeline stands between ending the hold and looking whether the entry is over.
+    wait_for(g.player(), "the last picture", Duration::from_secs(10), || {
+        shared.take_due_frame().0.filter(|f| (f.pts - 1.96).abs() <= 0.001)
+    });
+    assert!(g.gate.waiting());
+
+    g.player().seek(0.4);
+    g.gate.step();
+
+    let status = shared.status();
+    assert_eq!((status.state, status.entry), (State::Playing, 0), "the entry ended under a jump: {status:?}");
+    g.gate.open();
+    g.assert_goes_on_from(0.4, "the jump");
+    assert_eq!((shared.status().state, shared.status().entry), (State::Playing, 0));
+}
+
+#[test]
+fn a_jump_lands_exactly_up_to_12_s_after_a_keyframe_and_at_the_keyframe_beyond() {
+    use common::avi::{Avi, Index, bitmap_info, strh, wave_format};
+    // No fixture has keyframes more than 12 s apart: 20 s of MPEG-4 at 25 fps with the one
+    // keyframe at 0 s. The VOP headers say I or P; the rest does not decode, which the resume
+    // point does not depend on.
+    let mut avi = Avi {
+        streams: vec![
+            (strh(b"vids", b"XVID", 1, 25, 0), bitmap_info(64, 48, b"XVID")),
+            (strh(b"auds", &[0; 4], 1, 8000, 1), wave_format(1, 1, 8000, 8000, 1, 8)),
+        ],
+        chunks: Vec::new(),
+    };
+    for n in 0..500u32 {
+        let coding_type = if n == 0 { 0x10 } else { 0x50 };
+        let mut vop = vec![0, 0, 1, 0xB6, coding_type];
+        vop.extend([0x55; 60]);
+        avi.chunks.push((*b"00dc", vop, n == 0));
+        avi.chunks.push((*b"01wb", (0..320u32).map(|i| 128 + ((i % 16) as u8) * 4).collect(), true));
+    }
+    let path = tmp_file("player_one_keyframe_20_s.avi", &avi.build(Index::Relative));
+    let g = start_gated();
+    assert_eq!(g.s.open(path.to_str().unwrap()).state, State::Playing);
+    g.player().toggle_pause();
+    let shared = &g.player().shared;
+
+    let mut bad = Vec::new();
+    for (target, resume) in [(11.96, 11.96), (12.0, 12.0), (12.04, 0.0), (19.0, 0.0), (3.04, 3.04)] {
+        g.stop_after_a_jump(1.0);
+        g.player().seek(target);
+        assert_eq!(shared.position(), target, "at once");
+        g.gate.open();
+        wait_for(g.player(), "the hold to end", Duration::from_secs(15), || shared.seeking_to().is_none().then_some(()));
+        let actual = shared.position();
+        expect!(bad, (actual - resume).abs() < 1e-6, "seek({target}): resumes at {actual}, expected {resume}");
+    }
+    finish(bad);
 }
 
 // ---------------------------------------------------------------------------------------------

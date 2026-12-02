@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Shape, epaint::ColorMode, pos2, vec2};
 use playr::controls::{
-    CHAIN_WINDOW, DEFAULT_STEP, Icon, LATER_BLUE, MARKS_WIDTH, RESUME_NOTE, RESUME_NOTE_FOR, note_shown, SKIP_STEPS, SPEEDS, STAR_GOLD, Shortcut, mark_icons, toggle_icon, SkipChain, icon_button, no_skip_reason, offers_audio_only, paint_icon,
+    CHAIN_WINDOW, DEFAULT_STEP, Icon, LATER_BLUE, MARKS_WIDTH, RESUME_NOTE, RESUME_NOTE_FOR, mutes_spotify, note_shown, seek_tip, time_at, SKIP_STEPS, SPEEDS, STAR_GOLD, Shortcut, mark_icons, toggle_icon, SkipChain, icon_button, no_skip_reason, offers_audio_only, paint_icon,
     pasted_target, shortcut, skip_label, skip_target, speed_after, speed_label, step_after, step_label,
 };
 
@@ -53,6 +53,56 @@ fn the_resume_note_goes_after_15_s_and_every_other_note_stays() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn mute_is_for_spotify_only_when_playr_is_idle_and_shows_its_card() {
+    for (idle, card, expected) in [(true, true, true), (true, false, false), (false, true, false), (false, false, false)] {
+        assert_eq!(mutes_spotify(idle, card), expected, "idle {idle}, card shown {card}");
+    }
+}
+
+#[test]
+fn the_time_under_the_pointer_runs_between_the_handles_ends() {
+    use egui::style::HandleShape;
+    // 25 high: a handle radius of 10. 210 wide from x = 100: a circle's middle goes from 110 to
+    // 300, that of a handle half as wide from 105 to 305.
+    let bar = Rect::from_min_size(pos2(100.0, 40.0), vec2(210.0, 25.0));
+    let narrow = HandleShape::Rect { aspect_ratio: 0.5 };
+    let cases = [
+        ("circle, at its start", HandleShape::Circle, 110.0, 0.0),
+        ("circle, a quarter", HandleShape::Circle, 157.5, 100.0),
+        ("circle, the middle", HandleShape::Circle, 205.0, 200.0),
+        ("circle, at its end", HandleShape::Circle, 300.0, 400.0),
+        ("circle, inside the left inset", HandleShape::Circle, 104.0, 0.0),
+        ("circle, inside the right inset", HandleShape::Circle, 306.0, 400.0),
+        ("circle, far left", HandleShape::Circle, -500.0, 0.0),
+        ("circle, far right", HandleShape::Circle, 5000.0, 400.0),
+        ("narrow, at its start", narrow, 105.0, 0.0),
+        ("narrow, a quarter", narrow, 155.0, 100.0),
+        ("narrow, at its end", narrow, 305.0, 400.0),
+    ];
+    let mut bad = Vec::new();
+    for (case, handle, x, expected) in cases {
+        let actual = time_at(x, bar, handle, 400.0);
+        if (actual - expected).abs() > 1e-3 {
+            bad.push(format!("{case}: time_at({x}) = {actual}, expected {expected}"));
+        }
+    }
+    for width in [20.0, 19.0, 0.0] {
+        let no_travel = Rect::from_min_size(pos2(100.0, 40.0), vec2(width, 25.0));
+        let actual = time_at(115.0, no_travel, HandleShape::Circle, 400.0);
+        if actual != 0.0 {
+            bad.push(format!("{width} wide: {actual}, expected 0"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_seek_bars_tooltip_says_the_time_pointed_at_and_the_time_playing() {
+    assert_eq!(seek_tip(200.0, 65.0, 394.0), "3:20\nPlaying 1:05 / 6:34");
+    assert_eq!(seek_tip(3661.0, 0.0, 7325.9), "1:01:01\nPlaying 0:00 / 2:02:05");
 }
 
 #[test]

@@ -541,7 +541,7 @@ impl Player {
 
     /// Play/pause; at the end of the media it restarts from the beginning.
     pub fn toggle_pause(&self) {
-        if self.shared.status().state == State::Ended {
+        if self.shared.status().state == State::Ended && self.shared.seeking_to().is_none() {
             self.seek(0.0);
         } else {
             self.shared.set_paused(!self.shared.is_paused());
@@ -577,7 +577,7 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                     // this media, not the pipeline thread (which would leave the UI dead).
                     Err(TryRecvError::Empty) => match catch_unwind(AssertUnwindSafe(|| s.step(&shared))) {
                         Ok(true) => None,
-                        Ok(false) if s.finished && s.advance.is_some() && s.last_picture_had_its_chance(&shared) => {
+                        Ok(false) if s.finished && s.advance.is_some() && !shared.unlanded() && s.last_picture_had_its_chance(&shared) => {
                             if let Some(e) = shared.status().error.filter(|_| shared.status().state == State::Failed) {
                                 shared.skipped.lock().unwrap().push(format!("the previous entry broke off: {e}"));
                             }
@@ -636,6 +636,8 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                 if let Some((to, id)) = seek_after {
                     shared.hold_at(to.max(0.0), id, false);
                 }
+                // A jump asked for from here on is newer than the resume seek below.
+                let opened_at = shared.seeks.load(Ordering::Relaxed);
                 let opened = catch_unwind(AssertUnwindSafe(|| Session::open(&shared, &target, choice.as_ref(), entry)));
                 let failed = !matches!(opened, Ok(Ok(_)));
                 let failed_title = spotify_entry_label(&shared, &target, entry).unwrap_or_else(|| shared.status().title);
@@ -646,7 +648,7 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                         // A reopen that brings its own seek (a quality or audio-only switch
                         // keeps the moment it was at) goes there, not to the stored point.
                         if seek_after.is_none() {
-                            resume_into_stored_point(&shared, &mut session);
+                            resume_into_stored_point(&shared, &mut session, opened_at);
                         }
                     }
                     Ok(Err(e)) => shared.fail(e),
@@ -708,7 +710,7 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
 /// store has one worth resuming (a `None` lookup means start at 0, which the session already
 /// does). Seeks through the session's own machinery, so the clock and the audio alignment are
 /// set up exactly as for a user seek.
-fn resume_into_stored_point(shared: &Arc<Shared>, session: &mut Option<Session>) {
+fn resume_into_stored_point(shared: &Arc<Shared>, session: &mut Option<Session>, id: u64) {
     let Some(s) = session.as_mut() else { return };
     if !s.seekable {
         return;
@@ -719,7 +721,6 @@ fn resume_into_stored_point(shared: &Arc<Shared>, session: &mut Option<Session>)
     // The file at that path may have changed since: its own length decides, when known.
     let duration = status.duration.or(stored.duration);
     let Some(to) = clamp_and_filter(stored.position, duration) else { return };
-    let id = shared.seeks.load(Ordering::Relaxed);
     match catch_unwind(AssertUnwindSafe(|| s.seek(shared, to, id))) {
         Ok(true) => shared.note(format!("{}{} (Home: from the start)", crate::controls::RESUME_NOTE, crate::media::format_time(to))),
         // The seek failed and ran the session into its end; start over rather than keep a
@@ -894,15 +895,21 @@ fn prefetch_entry(shared: &Arc<Shared>, target: String, list: Arc<Playlist>, ind
     let shared = shared.clone();
     std::thread::spawn(move || {
         let quiet = |_: &str| {};
+        let route = crate::via::route();
         let Ok(found) = youtube::search(&item.queries(), item.duration, &abort, &quiet) else { return };
         let Ok(video) = youtube::resolve(&found, ytdlp_cookies(&shared).as_deref(), &abort, &quiet) else { return };
-        *shared.spotify_next.lock().unwrap() = Some((target, index, Instant::now(), Arc::new(video)));
+        if crate::via::route() != route {
+            return;
+        }
+        *shared.spotify_next.lock().unwrap() = Some((format!("{route} {target}"), index, Instant::now(), Arc::new(video)));
     });
 }
 
 fn resolve_page(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> Result<Arc<Page>, String> {
+    let route = crate::via::route();
+    let place = format!("{route} {url}");
     if let Some((cached, at, page)) = shared.page_cache.lock().unwrap().as_ref()
-        && cached == url
+        && *cached == place
         && sites::cache_fresh(at.elapsed())
     {
         return Ok(page.clone());
@@ -914,7 +921,10 @@ fn resolve_page(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> Res
         return Err(why);
     }
     let page = Arc::new(page);
-    *shared.page_cache.lock().unwrap() = Some((url.to_string(), Instant::now(), page.clone()));
+    if crate::via::route() != route {
+        return Err(crate::via::SWITCHED.into());
+    }
+    *shared.page_cache.lock().unwrap() = Some((place, Instant::now(), page.clone()));
     Ok(page)
 }
 
@@ -949,11 +959,16 @@ fn open_page(shared: &Arc<Shared>, url: &str, choice: Option<&Choice>, abort: &A
 }
 
 fn ytdlp_cookies(shared: &Shared) -> Option<PathBuf> {
+    if crate::via::is_on() {
+        return cookies::ytdlp_via_copy(&cookies::load(&crate::via::cookies()?).ok()?);
+    }
     cookies::ytdlp_copy(&*shared.cookie_jar()?)
 }
 
 fn resolve_youtube(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> Result<Arc<Video>, String> {
-    let id = youtube::video_id(url).unwrap_or_default();
+    // Stream addresses work only from the place they were asked for from.
+    let route = crate::via::route();
+    let id = format!("{route} {}", youtube::video_id(url).unwrap_or_default());
     if let Some((cached, at, video)) = shared.youtube_cache.lock().unwrap().as_ref()
         && *cached == id
         && at.elapsed() < YOUTUBE_CACHE_FOR
@@ -962,6 +977,9 @@ fn resolve_youtube(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> 
     }
     let progress = |message: &str| shared.update_status(|st| st.title = message.to_string());
     let video = Arc::new(youtube::resolve(url, ytdlp_cookies(shared).as_deref(), abort, &progress)?);
+    if crate::via::route() != route {
+        return Err(crate::via::SWITCHED.into());
+    }
     *shared.youtube_cache.lock().unwrap() = Some((id, Instant::now(), video.clone()));
     Ok(video)
 }
@@ -1109,6 +1127,11 @@ impl Session {
         let abort = Arc::new(AtomicBool::new(false));
         *shared.abort.lock().unwrap() = abort.clone();
         let mut target = target.trim().to_string();
+        crate::via::set_thread_abort(abort.clone());
+        if crate::via::is_on() && net::is_url(&target) {
+            shared.update_status(|st| st.title = "Connecting to your server…".into());
+            crate::via::ensure_for(&target, &abort)?;
+        }
         let list = resolve_list(shared, &target, entry, &abort)?;
         let mut local_hls = None;
         if list.is_none() && !net::is_url(&target) && net::is_playlist_name(&target) {
@@ -1156,7 +1179,7 @@ impl Session {
                 .lock()
                 .unwrap()
                 .take()
-                .filter(|(url, i, at, _)| *url == target && *i == index && at.elapsed() < YOUTUBE_CACHE_FOR)
+                .filter(|(place, i, at, _)| *place == format!("{} {target}", crate::via::route()) && *i == index && at.elapsed() < YOUTUBE_CACHE_FOR)
                 .map(|(_, _, _, video)| video);
             let from_youtube = || -> Result<Box<dyn Demuxer>, String> {
                 let video = match prefetched {
@@ -1616,7 +1639,8 @@ impl Session {
             return;
         }
         let audio_done = self.out.is_none() || shared.audio.buffered_frames() == 0;
-        if audio_done && shared.undue_frames() == 0 {
+        // Again after the position was read: a jump may have been asked for in between.
+        if audio_done && shared.undue_frames() == 0 && !shared.unlanded() {
             self.finished = true;
             self.finished_at = Some(Instant::now());
             shared.set_paused(true);

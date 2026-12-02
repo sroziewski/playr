@@ -152,14 +152,19 @@ impl Remote {
             && let Ok(answer) = rx.try_recv()
         {
             self.check = None;
+            let mut failed = false;
             let commanded = std::mem::take(&mut self.commanding);
             // A failed read leaves the card as it was; the next one may get through.
             match answer {
                 Ok(p) => self.shown = p,
-                Err(e) if commanded => note = note.or(Some(format!("Spotify: {e}"))),
+                Err(e) if commanded => {
+                    failed = true;
+                    note = note.or(Some(format!("Spotify: {e}")));
+                }
                 Err(_) => {}
             }
-            self.read_at = Some(Instant::now());
+            // The card shows what the command was meant to do; ask again at once.
+            self.read_at = (!failed).then(Instant::now);
         }
         let due = next_check(self.shown.as_ref());
         let waited = self.read_at.map(|t| t.elapsed());

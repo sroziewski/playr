@@ -23,6 +23,33 @@ pub fn note_shown(note: &str, shown: Duration) -> bool {
     !note.starts_with(RESUME_NOTE) || shown < RESUME_NOTE_FOR
 }
 
+/// The time under the pointer at `x` on a seek bar drawn in `bar` for media `duration` long:
+/// where a click there goes. The handle stays inside the bar, so its ends are inset by it.
+pub fn time_at(x: f32, bar: Rect, handle: egui::style::HandleShape, duration: f64) -> f64 {
+    let radius = bar.height() / 2.5;
+    let inset = match handle {
+        egui::style::HandleShape::Circle => radius,
+        egui::style::HandleShape::Rect { aspect_ratio } => radius * aspect_ratio,
+    };
+    let travel = bar.width() - 2.0 * inset;
+    if travel <= 0.0 {
+        return 0.0;
+    }
+    f64::from(((x - bar.left() - inset) / travel).clamp(0.0, 1.0)) * duration
+}
+
+/// What the tooltip of the seek bar says: the time pointed at, then the time playing.
+pub fn seek_tip(at: f64, playing: f64, duration: f64) -> String {
+    use crate::media::format_time;
+    format!("{}
+Playing {} / {}", format_time(at), format_time(playing), format_time(duration))
+}
+
+/// Whether mute is meant for the Spotify app: playr itself plays nothing and shows its card.
+pub fn mutes_spotify(playr_idle: bool, card_shown: bool) -> bool {
+    playr_idle && card_shown
+}
+
 pub const SPEEDS: [f64; 11] = [0.25, 0.5, 0.75, 1.0, 1.05, 1.1, 1.15, 1.25, 1.5, 1.75, 2.0];
 
 pub fn speed_label(speed: f64) -> String {

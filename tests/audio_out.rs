@@ -107,6 +107,45 @@ mod render {
     }
 
     #[test]
+    fn held_output_is_silence_and_neither_clock_nor_buffer_move_even_in_free_run() {
+        for free_run in [false, true] {
+            let shared = shared_1khz_stereo();
+            shared.set_free_run(free_run);
+            shared.push(&FRAMES);
+            let mut out = [9.0f32; 4];
+            shared.set_held(true);
+
+            shared.render(&mut out);
+
+            assert!(shared.is_held() && !shared.is_paused(), "free run {free_run}: a hold is not the user's pause");
+            assert_eq!(out, [0.0; 4], "free run {free_run}");
+            assert_eq!((shared.played_secs(), shared.buffered_frames()), (0.0, 3), "free run {free_run}");
+
+            shared.set_held(false);
+            shared.render(&mut out);
+            assert!(!shared.is_held());
+            assert_eq!(out, [0.5, -0.25, 0.75, -1.0], "free run {free_run}: goes on with the samples that were held");
+            assert_eq!(shared.played_secs(), 0.002, "free run {free_run}");
+        }
+    }
+
+    #[test]
+    fn a_hold_that_ends_leaves_the_pause_in_force_and_the_other_way_round() {
+        for (held, paused, plays) in [(false, false, true), (true, false, false), (false, true, false), (true, true, false)] {
+            let shared = shared_1khz_stereo();
+            shared.push(&FRAMES);
+            shared.set_held(held);
+            shared.set_paused(paused);
+            let mut out = [9.0f32; 4];
+
+            shared.render(&mut out);
+
+            assert_eq!((shared.is_held(), shared.is_paused()), (held, paused));
+            assert_eq!(out, if plays { [0.5, -0.25, 0.75, -1.0] } else { [0.0; 4] }, "held {held}, paused {paused}");
+        }
+    }
+
+    #[test]
     fn pause_wins_over_free_run() {
         let shared = shared_1khz_stereo();
         shared.set_free_run(true);

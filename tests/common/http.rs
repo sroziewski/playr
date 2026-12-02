@@ -168,6 +168,8 @@ fn handle(mut conn: TcpStream, base: &str, mp3: &[u8], stop: &AtomicBool, reques
         }
         "/stream" => respond(&mut conn, "200 OK", &[("Content-Type", "audio/mpeg"), ("icy-name", STATION)], mp3),
         "/plain.mp3" => respond(&mut conn, "200 OK", &[("Content-Length", &mp3.len().to_string())], mp3),
+        // Promises the whole file and breaks off half way.
+        "/cut.mp3" => respond(&mut conn, "200 OK", &[("Content-Length", &mp3.len().to_string())], &mp3[..mp3.len() / 2]),
         "/list.m3u" => playlist(&mut conn, "audio/x-mpegurl", &format!("#EXTM3U\r\n#EXTINF:-1,{STATION}\r\n{base}/stream\r\n")),
         "/list.pls" => playlist(
             &mut conn,

@@ -659,7 +659,7 @@ fn token(cookies: Option<&CookieJar>, fresh: bool) -> Result<String, String> {
     {
         return Ok(s.token.clone());
     }
-    let (token, expires_ms) = parse_token(&crate::dash::get_text(&url, &headers, ANSWER_LIMIT)?)?;
+    let (token, expires_ms) = parse_token(&crate::dash::get_text_direct(&url, &headers, ANSWER_LIMIT)?)?;
     *SESSION.lock().unwrap() = Some(Session { token: token.clone(), expires_ms, signed_in });
     Ok(token)
 }
@@ -676,12 +676,12 @@ fn hash(operation: &str) -> Option<String> {
 pub fn refresh_hashes() -> Result<(), String> {
     let web = env_or(WEB_ENV, WEB_URL);
     let page = format!("{}/search", web.trim_end_matches('/'));
-    let html = crate::dash::get_text(&page, &browser_headers(&page, None), ANSWER_LIMIT)?;
+    let html = crate::dash::get_text_direct(&page, &browser_headers(&page, None), ANSWER_LIMIT)?;
     let script = main_script(&html, &page).ok_or("cannot find Spotify's web player script")?;
-    let js = crate::dash::get_text(&script, &browser_headers(&script, None), SCRIPT_LIMIT)?;
+    let js = crate::dash::get_text_direct(&script, &browser_headers(&script, None), SCRIPT_LIMIT)?;
     let mut found = scan_hashes(&js);
     for chunk in chunk_urls(&js, &script, "xpui-routes-search") {
-        if let Ok(text) = crate::dash::get_text(&chunk, &browser_headers(&chunk, None), SCRIPT_LIMIT) {
+        if let Ok(text) = crate::dash::get_text_direct(&chunk, &browser_headers(&chunk, None), SCRIPT_LIMIT) {
             found.extend(scan_hashes(&text));
         }
     }
@@ -696,7 +696,7 @@ pub fn refresh_hashes() -> Result<(), String> {
 fn post(url: &str, token: &str, body: &str) -> Result<(u16, String), String> {
     use std::io::Read;
     let resp = crate::privacy::fetch(url, |a| {
-        crate::dash::agent_with(a.https_only)
+        crate::dash::agent_direct(a.https_only)
             .post(&a.url)
             .config()
             .http_status_as_error(false)
@@ -823,5 +823,5 @@ pub fn recent_path() -> Option<PathBuf> {
 
 /// Pictures from Spotify's image servers, which are JPEG.
 pub fn fetch_image(url: &str) -> Result<crate::browse::Rgb, String> {
-    crate::browse::decode_jpeg(&crate::dash::get_bytes(url, &[], 1 << 20)?)
+    crate::browse::decode_jpeg(&crate::dash::get_bytes_direct(url, &[], 1 << 20)?)
 }

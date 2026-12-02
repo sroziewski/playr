@@ -61,10 +61,23 @@ pub trait RangeFetch: Send + Sync {
 
 /// The HTTP client every playr download outside the radio path uses.
 pub fn agent_with(https_only: bool) -> ureq::Agent {
+    agent(https_only, crate::via::proxy())
+}
+
+/// [`agent_with`] that never goes via the user's server: for requests to the user's accounts.
+pub fn agent_direct(https_only: bool) -> ureq::Agent {
+    agent(https_only, None)
+}
+
+fn agent(https_only: bool, via: Option<ureq::Proxy>) -> ureq::Agent {
     // rustls is built without a bundled crypto backend; installing the pure-Rust one a second
     // time is a harmless error.
     let _ = rustls_rustcrypto::provider().install_default();
-    ureq::Agent::config_builder()
+    let mut config = ureq::Agent::config_builder();
+    if via.is_some() {
+        config = config.proxy(via);
+    }
+    config
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
         .max_redirects(8)
@@ -77,8 +90,18 @@ pub fn agent_with(https_only: bool) -> ureq::Agent {
 
 /// Reads a whole (small) resource, at most `limit` bytes of it.
 pub fn get_bytes(url: &str, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, String> {
+    crate::via::ensure_for(url, &AtomicBool::new(false))?;
+    get_bytes_by(agent_with, url, headers, limit)
+}
+
+/// [`get_bytes`] that never goes via the user's server (see [`agent_direct`]).
+pub fn get_bytes_direct(url: &str, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, String> {
+    get_bytes_by(agent_direct, url, headers, limit)
+}
+
+fn get_bytes_by(agent: fn(bool) -> ureq::Agent, url: &str, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, String> {
     let resp = crate::privacy::fetch(url, |a| {
-        let mut req = agent_with(a.https_only).get(&a.url);
+        let mut req = agent(a.https_only).get(&a.url);
         for (name, value) in headers {
             req = req.header(name.as_str(), value.as_str());
         }
@@ -91,6 +114,11 @@ pub fn get_bytes(url: &str, headers: &[(String, String)], limit: u64) -> Result<
         .read_to_end(&mut raw)
         .map_err(|e| format!("cannot download {}: {e}", short(url)))?;
     Ok(raw)
+}
+
+/// [`get_text`] that never goes via the user's server (see [`agent_direct`]).
+pub fn get_text_direct(url: &str, headers: &[(String, String)], limit: u64) -> Result<String, String> {
+    Ok(String::from_utf8_lossy(&get_bytes_direct(url, headers, limit)?).into_owned())
 }
 
 /// Reads a whole (small) text resource, at most `limit` bytes of it.
@@ -110,6 +138,8 @@ fn short(url: &str) -> &str {
 /// A remote file read with HTTP `Range` requests.
 pub struct HttpFetch {
     agent: ureq::Agent,
+    /// Whether `agent` goes via the user's server.
+    via: bool,
     url: std::sync::Mutex<String>,
     origin: String,
     headers: Vec<(String, String)>,
@@ -124,6 +154,7 @@ impl HttpFetch {
 
     fn connect_once(url: &str, https_only: bool, headers: &[(String, String)], head: u64) -> Result<(Self, Vec<u8>), String> {
         let mut fetch = Self {
+            via: crate::via::is_on(),
             agent: agent_with(https_only),
             url: std::sync::Mutex::new(url.to_string()),
             origin: url.to_string(),
@@ -165,6 +196,9 @@ impl HttpFetch {
     }
 
     fn request_at(&self, url: &str, from: u64, to: u64) -> Result<ureq::http::Response<ureq::Body>, String> {
+        if self.via {
+            crate::via::ensure_for(url, &std::sync::atomic::AtomicBool::new(false))?;
+        }
         let mut req = self.agent.get(url).header("Range", format!("bytes={from}-{}", to.saturating_sub(1)));
         for (name, value) in &self.headers {
             req = req.header(name.as_str(), value.as_str());

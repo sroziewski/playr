@@ -75,6 +75,7 @@ pub struct App {
     /// The source that was seen ending, so it leaves watch later once.
     ended_seen: Option<String>,
     tray: crate::tray::Tray,
+    via: crate::ui_via::ViaWindow,
     /// The source whose resume note is up, and since when.
     resume_note_up: Option<(String, Instant)>,
 }
@@ -135,6 +136,7 @@ impl App {
             library_window: LibraryWindow::default(),
             ended_seen: None,
             tray,
+            via: crate::ui_via::ViaWindow::default(),
             resume_note_up: None,
         };
         app.spotify.native = app.player.spotify_native();
@@ -162,7 +164,8 @@ impl App {
     /// What plays in the Spotify app, when mute is meant for it: playr itself plays nothing
     /// and shows the Spotify card.
     fn spotify_to_mute(&self, status: &Status) -> Option<&crate::spotify_app::Playback> {
-        self.spotify_now.shown().map(|(p, _)| p).filter(|_| status.state == State::Idle)
+        let card = self.spotify_now.shown().map(|(p, _)| p);
+        card.filter(|_| controls::mutes_spotify(status.state == State::Idle, card.is_some()))
     }
 
     fn toggle_mute(&mut self, ctx: &egui::Context, status: &Status) {
@@ -274,6 +277,25 @@ impl App {
     fn set_speed(&mut self, speed: f64) {
         self.player.set_speed(speed);
         self.show_osd(format!("Speed {}", speed_label(self.player.shared.speed())));
+    }
+
+    /// Opens what plays from the internet again where it is, after via was switched: its
+    /// connections still go the old way.
+    fn reopen_on_new_route(&mut self) {
+        let status = self.player.shared.status();
+        if status.state != State::Playing || !net::is_url(&status.source) || privacy::is_loopback(&status.source) {
+            return;
+        }
+        let position = self.player.shared.position();
+        let entry = status.playlist.as_ref().map(|_| status.entry);
+        match entry {
+            _ if status.youtube.is_some() => self.player.open_youtube_at(status.source.clone(), entry, status.choice.clone()),
+            Some(index) => self.player.open_entry(status.source.clone(), index),
+            None => self.player.open(status.source.clone()),
+        }
+        if status.seekable {
+            self.player.seek(position);
+        }
     }
 
     fn reopen_youtube(&mut self, status: &Status, choice: Choice, what: &str) {
@@ -598,7 +620,16 @@ impl App {
             // Leave room for the trailing duration label.
             ui.spacing_mut().slider_width = (ui.available_width() - 12.0 - 9.0 * tail.len() as f32).max(60.0);
             let mut value = shown;
-            let slider = ui.add_enabled(status.seekable, egui::Slider::new(&mut value, 0.0..=duration).show_value(false));
+            let slider = ui.add_enabled(status.seekable, egui::Slider::new(&mut value, 0.0..=duration).show_value(false).smart_aim(false));
+            let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| slider.contains_pointer() || slider.dragged());
+            if let Some(pointer) = pointer {
+                // A jump stops short of the very end.
+                let at = controls::time_at(pointer.x, slider.rect, ui.visuals().handle_shape, duration).min((duration - 0.25).max(0.0));
+                // Not on_hover_text: that waits for the pointer to rest, and this follows it.
+                egui::Tooltip::always_open(ui.ctx().clone(), slider.layer_id, slider.id.with("time"), egui::PopupAnchor::Pointer)
+                    .gap(12.0)
+                    .show(|ui| ui.label(controls::seek_tip(at, position, duration)));
+            }
             if slider.dragged() {
                 self.seek_drag = Some(value);
             }
@@ -1121,16 +1152,24 @@ Click the tray icon to bring playr back").clicked() {
             .show(ctx, |ui| {
                 ui.label("YouTube video or channel, Spotify link, radio stream, playlist (.m3u / .pls) or media file address:");
                 let edit = ui.add(egui::TextEdit::singleline(&mut self.url_text).desired_width(420.0).hint_text("https://…   (Ctrl+V to paste)"));
-                edit.request_focus();
-                let enter = ui.input(|i| i.key_pressed(Key::Enter));
+                if !self.via.is_open() {
+                    edit.request_focus();
+                }
+                let enter = !self.via.is_open() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.horizontal(|ui| {
                     submit = ui.button("Play").clicked() || enter;
                 });
                 ui.separator();
+                self.via.row(ui);
                 self.https_toggle(ui);
                 self.cookie_row(ui);
             });
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        let asking = self.via.is_open();
+        self.via.show(ctx);
+        if self.via.take_switched() {
+            self.reopen_on_new_route();
+        }
+        if !asking && ctx.input(|i| i.key_pressed(Key::Escape)) {
             open = false;
         }
         if submit {
@@ -1139,6 +1178,9 @@ Click the tray icon to bring playr back").clicked() {
                 self.open_target(ctx, url);
                 open = false;
             }
+        }
+        if !open {
+            self.via.close();
         }
         self.url_open = open;
     }

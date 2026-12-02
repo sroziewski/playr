@@ -1,0 +1,1440 @@
+//! `playr::via`: playing through the user's own server. A copy of this test binary named `ssh`
+//! (named by `PLAYR_SSH`) stands in for ssh: it logs its arguments and, as a tunnel, is a SOCKS
+//! server that takes every connection to a server on this computer. Nothing here reaches the
+//! network: the names end in `.invalid`, which no name server knows.
+//!
+//! Whether via is on belongs to the whole process, so every test that turns it on runs its body
+//! in a fresh copy of this test binary with a private data folder.
+
+mod common;
+mod own_ip;
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use common::http::RadioServer;
+use common::{finish, fixture_bytes};
+use playr::via::{self, Server, ssh_args, ssh_failure};
+use serde_json::{Value, json};
+
+const CHILD: &str = "PLAYR_TEST_CHILD";
+const DIR: &str = "PLAYR_TEST_DIR";
+const HOST: &str = "server.invalid";
+const VIA: &str = "cannot connect via tester@server.invalid:2222: ";
+
+fn fresh_dir(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("playr via").join(test);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create test dir");
+    dir
+}
+
+fn key_file(dir: &Path) -> String {
+    let key = dir.join("test key");
+    std::fs::write(&key, "SYNTHETIC-KEY-CONTENT").unwrap();
+    key.to_str().unwrap().to_string()
+}
+
+fn server_at(host: &str) -> Server {
+    Server { host: host.into(), port: 2222, user: "tester".into(), key: key_file(&test_dir()) }
+}
+
+fn exe_name(name: &str) -> String {
+    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+}
+
+/// Runs `test` alone in a copy of this binary with a private data folder and the fakes.
+/// True in that copy.
+fn in_child(test: &str) -> bool {
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let dir = fresh_dir(test);
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["ssh", "yt-dlp"] {
+        std::fs::copy(std::env::current_exe().unwrap(), bin.join(exe_name(name))).expect("copy the test binary");
+    }
+    let data: OsString = dir.join("appdata").into();
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([test, "--exact", "--nocapture", "--test-threads=1"])
+        .env(CHILD, "1")
+        .env(DIR, &dir)
+        .env("LOCALAPPDATA", &data)
+        .env("XDG_DATA_HOME", &data)
+        .env("HOME", &data)
+        // No real yt-dlp or ssh can be found, only the fakes.
+        .env("PATH", &bin)
+        .env("PLAYR_SSH", bin.join(exe_name("ssh")))
+        .env("PLAYR_YTDLP", bin.join(exe_name("yt-dlp")));
+    for proxy in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"] {
+        command.env_remove(proxy);
+    }
+    let out = command.output().expect("start the child test");
+    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{test} failed in the child process:\n{stdout}\n{stderr}");
+    assert!(stdout.contains("test result: ok. 1 passed"), "{test} did not run in the child process:\n{stdout}");
+    false
+}
+
+fn test_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os(DIR).expect("PLAYR_TEST_DIR"))
+}
+
+fn bin() -> PathBuf {
+    test_dir().join("bin")
+}
+
+/// How the fakes behave from now on: `ssh` is "refuse", "hang", "tunnel" (to `origin`) or "slow
+/// tunnel" (one that opens once there is a file `go`).
+fn script(ssh: &str, origin: u16, yt_dlp_error: Option<&str>) {
+    std::fs::write(bin().join("fake.json"), json!({ "ssh": ssh, "origin": origin, "error": yt_dlp_error }).to_string()).unwrap();
+}
+
+/// A tunnel, and a yt-dlp that answers a run by its last argument; with `wait`, once there is a
+/// file `go`.
+fn script_answers(answers: &Value, wait: bool) {
+    std::fs::write(bin().join("fake.json"), json!({ "ssh": "tunnel", "origin": 0, "answers": answers, "wait": wait }).to_string()).unwrap();
+}
+
+fn go() {
+    std::fs::write(bin().join("go"), "").unwrap();
+}
+
+/// The lines a fake logged, as JSON arrays: `["start", args...]` and `["connect", target]`.
+fn logged(name: &str, kind: &str) -> Vec<Vec<String>> {
+    std::fs::read_to_string(bin().join(format!("{name}.log")))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str::<Vec<String>>(l).expect("a log line"))
+        .filter(|l| l[0] == kind)
+        .map(|l| l[1..].to_vec())
+        .collect()
+}
+
+fn ssh_starts() -> usize {
+    logged("ssh", "start").len()
+}
+
+fn no_abort() -> AtomicBool {
+    AtomicBool::new(false)
+}
+
+fn proxy_port() -> u16 {
+    via::proxy_url().expect("via is on").rsplit_once(':').unwrap().1.parse().unwrap()
+}
+
+fn listens(port: u16) -> bool {
+    TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_millis(500)).is_ok()
+}
+
+fn wait_until(what: &str, timeout: Duration, mut done: impl FnMut() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(started.elapsed() < timeout, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The fakes.
+
+#[cfg(windows)]
+#[used]
+#[unsafe(link_section = ".CRT$XCU")]
+static FAKE_HOOK: extern "C" fn() = act_as_a_fake;
+
+#[cfg(target_os = "linux")]
+#[used]
+#[unsafe(link_section = ".init_array")]
+static FAKE_HOOK: extern "C" fn() = act_as_a_fake;
+
+/// Runs before the test harness: a copy named ssh or yt-dlp with a `fake.json` beside it acts
+/// as that program and exits.
+#[cfg(any(windows, target_os = "linux"))]
+extern "C" fn act_as_a_fake() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let name = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    if name != "ssh" && name != "yt-dlp" {
+        return;
+    }
+    let dir = exe.parent().expect("folder").to_path_buf();
+    let Ok(text) = std::fs::read_to_string(dir.join("fake.json")) else { return };
+    let script: Value = serde_json::from_str(&text).expect("fake.json");
+    let log = dir.join(format!("{name}.log"));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    write_log(&log, "start", &args);
+    if name == "yt-dlp" {
+        if let Some(at) = args.iter().position(|a| a == "--cookies") {
+            write_log(&log, "cookies", &[std::fs::read_to_string(&args[at + 1]).expect("the cookies file")]);
+        }
+        while script["wait"] == json!(true) && !dir.join("go").exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if let Some(answer) = args.last().and_then(|last| script["answers"].get(last)) {
+            println!("{answer}");
+            std::process::exit(0);
+        }
+        if let Some(error) = script["error"].as_str() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        println!("answer");
+        std::process::exit(0);
+    }
+    match script["ssh"].as_str() {
+        Some("refuse") => {
+            eprintln!("tester@server.invalid: Permission denied (publickey).");
+            std::process::exit(255);
+        }
+        Some("hang") => {}
+        _ => {
+            while script["ssh"] == json!("slow tunnel") && !dir.join("go").exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let at = args.iter().position(|a| a == "-D").expect("-D") + 1;
+            let listener = TcpListener::bind(args[at].as_str()).expect("listen");
+            let origin = script["origin"].as_u64().unwrap_or(0) as u16;
+            let die = dir.join("die");
+            std::thread::spawn(move || {
+                while std::fs::remove_file(&die).is_err() {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                std::process::exit(255);
+            });
+            std::thread::spawn(move || {
+                for conn in listener.incoming().flatten() {
+                    let log = log.clone();
+                    std::thread::spawn(move || socks(conn, origin, &log));
+                }
+            });
+        }
+    }
+    // As `cat` on the server: until playr's end of the pipe closes.
+    let _ = std::io::stdin().read_to_end(&mut Vec::new());
+    std::process::exit(0);
+}
+
+fn write_log(path: &Path, kind: &str, rest: &[String]) {
+    let line: Vec<&str> = std::iter::once(kind).chain(rest.iter().map(String::as_str)).collect();
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+    file.write_all(format!("{}\n", json!(line)).as_bytes()).unwrap();
+}
+
+/// One SOCKS5 connection: logs where it wants to go and takes it to `origin`.
+fn socks(mut conn: TcpStream, origin: u16, log: &Path) -> Option<()> {
+    let mut take = |n: usize| -> Option<Vec<u8>> {
+        let mut bytes = vec![0; n];
+        conn.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    let methods = take(2)?[1];
+    take(methods.into())?;
+    conn.write_all(&[5, 0]).ok()?;
+    let mut take = |n: usize| -> Option<Vec<u8>> {
+        let mut bytes = vec![0; n];
+        conn.read_exact(&mut bytes).ok()?;
+        Some(bytes)
+    };
+    let host = match take(4)?[3] {
+        // A name: it is looked up on the server, not here.
+        3 => {
+            let len = take(1)?[0];
+            String::from_utf8(take(len.into())?).ok()?
+        }
+        1 => format!("{:?}", take(4)?),
+        _ => format!("{:?}", take(16)?),
+    };
+    let port = take(2)?;
+    write_log(log, "connect", &[format!("{host}:{}", u16::from_be_bytes([port[0], port[1]]))]);
+    let mut out = TcpStream::connect((Ipv4Addr::LOCALHOST, origin)).ok()?;
+    conn.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).ok()?;
+    let (mut from, mut to) = (conn.try_clone().ok()?, out.try_clone().ok()?);
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut from, &mut to);
+        let _ = to.shutdown(std::net::Shutdown::Write);
+    });
+    let _ = std::io::copy(&mut out, &mut conn);
+    let _ = conn.shutdown(std::net::Shutdown::Both);
+    Some(())
+}
+
+fn port_of(url: &str) -> u16 {
+    url.rsplit_once(':').unwrap().1.split('/').next().unwrap().parse().unwrap()
+}
+
+fn radio() -> (RadioServer, u16) {
+    let server = RadioServer::start(fixture_bytes("radio.mp3"));
+    let port = port_of(&server.url("/"));
+    (server, port)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pure rules.
+
+#[test]
+fn the_fields_are_trimmed_and_anything_ssh_could_take_for_something_else_is_refused() {
+    let dir = fresh_dir("fields");
+    let key = key_file(&dir);
+    let good = Server { host: HOST.into(), port: 2222, user: "tester".into(), key: key.clone() };
+    let quoted = format!(" \"{key}\" ");
+    let missing = dir.join("no key").to_str().unwrap().to_string();
+    let folder = dir.to_str().unwrap().to_string();
+    let host = || Err("enter a valid host".to_string());
+    let user = || Err("enter a valid user name".to_string());
+    let port = || Err("the port must be a number from 1 to 65535".to_string());
+    let no_key = || Err("choose a private key file that exists".to_string());
+    let at_port = |port: u16| Ok(Server { port, ..good.clone() });
+    let cases: Vec<([&str; 4], Result<Server, String>)> = vec![
+        ([HOST, "2222", "tester", &key], Ok(good.clone())),
+        ([" server.invalid\t", " 2222 ", "\ttester ", &quoted], Ok(good.clone())),
+        ([HOST, "1", "tester", &key], at_port(1)),
+        ([HOST, "65535", "tester", &key], at_port(65535)),
+        (["", "2222", "tester", &key], host()),
+        (["  ", "2222", "tester", &key], host()),
+        (["-oProxyCommand=x", "2222", "tester", &key], host()),
+        (["a b", "2222", "tester", &key], host()),
+        (["a\tb", "2222", "tester", &key], host()),
+        (["a\u{7}b", "2222", "tester", &key], host()),
+        (["x@server.invalid", "2222", "tester", &key], host()),
+        ([HOST, "2222", "", &key], user()),
+        ([HOST, "2222", "   ", &key], user()),
+        ([HOST, "2222", "-l", &key], user()),
+        ([HOST, "2222", "te ster", &key], user()),
+        ([HOST, "2222", "te\nster", &key], user()),
+        ([HOST, "2222", "te\u{0}ster", &key], user()),
+        ([HOST, "2222", "tester@other", &key], user()),
+        ([HOST, "0", "tester", &key], port()),
+        ([HOST, "65536", "tester", &key], port()),
+        ([HOST, "-1", "tester", &key], port()),
+        ([HOST, "", "tester", &key], port()),
+        ([HOST, "22x", "tester", &key], port()),
+        ([HOST, "2222", "tester", ""], no_key()),
+        ([HOST, "2222", "tester", "\"\""], no_key()),
+        ([HOST, "2222", "tester", &missing], no_key()),
+        ([HOST, "2222", "tester", &folder], no_key()),
+    ];
+    let mut bad = Vec::new();
+    for ([host, port, user, key], expected) in cases {
+        let actual = Server::from_fields(host, port, user, key);
+        expect!(bad, actual == expected, "from_fields({host:?}, {port:?}, {user:?}, {key:?}) = {actual:?}\n    expected {expected:?}");
+    }
+    finish(bad);
+    assert_eq!(good.label(), "tester@server.invalid:2222");
+}
+
+#[test]
+fn the_ssh_arguments_open_a_local_socks_port_and_run_cat() {
+    let server = Server { host: HOST.into(), port: 2222, user: "tester".into(), key: "my key".into() };
+
+    let args = ssh_args(&server, 5071, Path::new("a folder/known hosts"));
+
+    let expected = ["-F", "none", "-T", "-D", "127.0.0.1:5071", "-i", "my key", "-p", "2222"];
+    let tail = ["--", "tester@server.invalid", "cat"];
+    assert_eq!(args[..expected.len()], expected, "{args:?}");
+    assert_eq!(args[args.len() - 3..], tail, "{args:?}");
+    let options = &args[expected.len()..args.len() - 3];
+    assert!(options.chunks(2).all(|c| c.len() == 2 && c[0] == "-o"), "{options:?}");
+    for option in [
+        "BatchMode=yes",
+        "IdentitiesOnly=yes",
+        "ExitOnForwardFailure=yes",
+        "StrictHostKeyChecking=accept-new",
+        "UserKnownHostsFile=\"a folder/known hosts\"",
+    ] {
+        assert_eq!(options.iter().filter(|o| *o == option).count(), 1, "{option} in {options:?}");
+    }
+    assert!(!args.iter().any(|a| a == "-N"), "{args:?}");
+}
+
+#[test]
+fn paths_are_written_as_ssh_reads_them() {
+    // (path, for -i, for UserKnownHostsFile)
+    let mut cases = vec![
+        ("a/k", "a/k", "a/k"),
+        ("a b/k", "a b/k", "\"a b/k\""),
+        ("100%/k%d", "100%%/k%%d", "100%%/k%%d"),
+        ("5 %/k", "5 %%/k", "\"5 %%/k\""),
+    ];
+    if cfg!(windows) {
+        cases.extend([("C:\\a\\k", "C:/a/k", "C:/a/k"), ("C:\\a b\\100%\\k", "C:/a b/100%%/k", "\"C:/a b/100%%/k\"")]);
+    } else {
+        cases.push(("a\\k", "a\\k", "a\\k"));
+    }
+    let mut bad = Vec::new();
+    for (path, key, hosts) in cases {
+        let server = Server { host: HOST.into(), port: 2222, user: "tester".into(), key: path.into() };
+        let args = ssh_args(&server, 5071, Path::new(path));
+        let hosts = format!("UserKnownHostsFile={hosts}");
+        expect!(bad, args.iter().any(|a| *a == hosts), "{path}: {args:?}, expected {hosts}");
+        // What the key argument means is checked with the real ssh below; here only that a
+        // path without a placeholder is passed as one argument, never quoted.
+        expect!(bad, path.contains('%') || args.iter().any(|a| *a == key), "{path}: {args:?}, expected {key}");
+    }
+    finish(bad);
+}
+
+/// Every ssh found on this computer.
+fn real_sshs() -> Vec<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let mut found: Vec<PathBuf> = [
+        var("SystemRoot").map(|d| d.join("System32").join("OpenSSH").join("ssh.exe")),
+        var("ProgramFiles").map(|d| d.join("Git").join("usr").join("bin").join("ssh.exe")),
+        Some(PathBuf::from("/usr/bin/ssh")),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|p| p.is_file())
+    .collect();
+    found.dedup();
+    found
+}
+
+/// What `ssh -G` makes of the arguments for a server whose key and known hosts are in a folder
+/// `name`: its output and what it complained about. It prints the settings and connects nowhere.
+fn parsed_by(ssh: &Path, name: &str) -> (Vec<String>, String, String) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("playr-real-ssh").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let key = dir.join("key");
+    std::fs::write(&key, "SYNTHETIC-KEY-CONTENT").unwrap();
+    let server = Server { host: HOST.into(), port: 2222, user: "tester".into(), key: key.to_str().unwrap().into() };
+    let out = Command::new(ssh)
+        .arg("-G")
+        .args(ssh_args(&server, 5071, &dir.join("hosts")))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run ssh -G");
+    let lines = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
+    let folder = dir.to_str().unwrap().replace('\\', if cfg!(windows) { "/" } else { "\\" });
+    (lines, String::from_utf8_lossy(&out.stderr).into_owned(), folder)
+}
+
+#[test]
+fn the_real_ssh_understands_the_arguments() {
+    let mut bad = Vec::new();
+    for ssh in real_sshs() {
+        for name in ["plain", "with a space"] {
+            let (lines, complaint, folder) = parsed_by(&ssh, name);
+            for expected in [
+                "user tester".to_string(),
+                "hostname server.invalid".into(),
+                "port 2222".into(),
+                "batchmode yes".into(),
+                "identitiesonly yes".into(),
+                "exitonforwardfailure yes".into(),
+                "stricthostkeychecking accept-new".into(),
+                "dynamicforward [127.0.0.1]:5071".into(),
+                format!("identityfile {folder}/key"),
+                format!("userknownhostsfile {folder}/hosts"),
+            ] {
+                expect!(bad, lines.contains(&expected), "{} {name}: no line {expected:?}; it said {complaint:?}", ssh.display());
+            }
+            expect!(bad, complaint.is_empty(), "{} {name}: {complaint}", ssh.display());
+        }
+    }
+    finish(bad);
+}
+
+#[test]
+fn the_real_ssh_finds_a_key_in_a_folder_with_a_percent_sign() {
+    let mut bad = Vec::new();
+    for ssh in real_sshs() {
+        let (lines, complaint, folder) = parsed_by(&ssh, "100%x");
+        // ssh prints the key's path before it fills in placeholders, so doubled or not.
+        let key = format!("identityfile {folder}/key");
+        let found = lines.iter().any(|l| *l == key || *l == key.replace('%', "%%"));
+        expect!(bad, found, "{}: the key is not used: {complaint}", ssh.display());
+        let hosts = format!("userknownhostsfile {folder}/hosts");
+        expect!(bad, lines.contains(&hosts), "{}: no line {hosts:?}", ssh.display());
+    }
+    finish(bad);
+}
+
+/// Without `PLAYR_SSH`, the ssh of Windows comes before the one on the path.
+#[test]
+#[cfg(windows)]
+fn the_ssh_of_windows_comes_before_the_one_on_the_path() {
+    if !in_child("the_ssh_of_windows_comes_before_the_one_on_the_path") {
+        return;
+    }
+    let windows = test_dir().join("Windows");
+    let own = windows.join("System32").join("OpenSSH");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::copy(bin().join("ssh.exe"), own.join("ssh.exe")).unwrap();
+    script("refuse", 0, None);
+    std::fs::copy(bin().join("fake.json"), own.join("fake.json")).unwrap();
+    via::turn_on(server_at(HOST)).unwrap();
+    via::ensure(&no_abort()).expect_err("refused");
+    assert_eq!((ssh_starts(), own.join("ssh.log").exists()), (1, false), "PLAYR_SSH wins");
+
+    // The child runs this one test; no other thread reads the environment.
+    unsafe {
+        std::env::remove_var(via::SSH_ENV);
+        std::env::set_var("SystemRoot", &windows);
+    }
+    via::ensure(&no_abort()).expect_err("refused");
+
+    assert_eq!((ssh_starts(), own.join("ssh.log").exists()), (1, true), "not the one on the path");
+}
+
+#[test]
+fn what_ssh_says_is_told_in_plain_words() {
+    let refused = "the server refused the user name or key (a key with a passphrase does not work here)";
+    let changed = "the server's identity has changed since it was first used, so playr did not connect";
+    let open_key = "the private key file can be read by other users, so ssh refused it";
+    let cases = [
+        ("tester@server.invalid: Permission denied (publickey).\n", refused),
+        ("PERMISSION DENIED", refused),
+        ("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nline two\n", changed),
+        ("Host key verification failed.\r\n", changed),
+        ("@ WARNING: UNPROTECTED PRIVATE KEY FILE! @\nother\n", open_key),
+        ("Load key \"k\": bad permissions\n", open_key),
+        ("ssh: connect to host server.invalid port 2222: Connection refused\r\n\r\n", "ssh: connect to host server.invalid port 2222: Connection refused"),
+        ("first\nlast reason\nWarning: Permanently added 'x' (ED25519) to the list of known hosts.\n", "last reason"),
+        ("Warning: Permanently added 'x' to the list.\n", "ssh stopped without saying why"),
+        (" \n", "ssh stopped without saying why"),
+        ("", "ssh stopped without saying why"),
+    ];
+    let mut bad = Vec::new();
+    for (said, expected) in cases {
+        let actual = ssh_failure(said);
+        expect!(bad, actual == expected, "ssh_failure({said:?}) = {actual:?}, expected {expected:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn a_saved_server_is_read_back_and_the_file_holds_the_keys_path_but_not_the_key() {
+    let dir = fresh_dir("save");
+    let server = Server { host: HOST.into(), port: 2222, user: "tester".into(), key: key_file(&dir) };
+    let path = dir.join("new folder").join("via.json");
+
+    assert_eq!(via::load(&path), None, "nothing saved yet");
+    assert_eq!(via::save(&path, &server), Ok(()));
+
+    assert_eq!(via::load(&path), Some(server));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let keys: Vec<String> = serde_json::from_str::<serde_json::Map<String, Value>>(&text).unwrap().keys().cloned().collect();
+    assert_eq!(keys, ["host", "key", "port", "user"]);
+    assert!(!text.contains("SYNTHETIC-KEY-CONTENT"), "{text}");
+}
+
+#[test]
+fn a_broken_settings_file_is_no_server() {
+    let dir = fresh_dir("broken");
+    let path = dir.join("via.json");
+    let whole = json!({ "host": "h1", "port": 2, "user": "u3", "key": "k4" });
+    let mut cases = vec!["".to_string(), "{".into(), "[]".into(), "null".into()];
+    for field in ["host", "port", "user", "key"] {
+        let mut without = whole.clone();
+        without.as_object_mut().unwrap().remove(field);
+        cases.push(without.to_string());
+        let mut wrong = whole.clone();
+        wrong[field] = if field == "port" { json!("2") } else { json!(7) };
+        cases.push(wrong.to_string());
+    }
+    for port in [json!(0), json!(65536), json!(-1)] {
+        let mut wrong = whole.clone();
+        wrong["port"] = port;
+        cases.push(wrong.to_string());
+    }
+    let mut bad = Vec::new();
+    for text in cases {
+        std::fs::write(&path, &text).unwrap();
+        let actual = via::load(&path);
+        expect!(bad, actual.is_none(), "load({text}) = {actual:?}, expected None");
+    }
+    std::fs::write(&path, whole.to_string()).unwrap();
+    assert_eq!(via::load(&path), Some(Server { host: "h1".into(), port: 2, user: "u3".into(), key: "k4".into() }));
+    finish(bad);
+}
+
+#[test]
+fn every_client_checks_certificates_against_the_system_store() {
+    for https_only in [false, true] {
+        for (what, agent) in [("agent_with", playr::dash::agent_with(https_only)), ("agent_direct", playr::dash::agent_direct(https_only))] {
+            let tls = agent.config().tls_config();
+            assert!(matches!(tls.root_certs(), ureq::tls::RootCerts::PlatformVerifier), "{what}({https_only}): {:?}", tls.root_certs());
+            assert!(!tls.disable_verification(), "{what}({https_only}) does not check certificates");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The proxy.
+
+#[test]
+fn the_proxy_is_there_only_while_via_is_on() {
+    if !in_child("the_proxy_is_there_only_while_via_is_on") {
+        return;
+    }
+    script("refuse", 0, None);
+    assert_eq!((via::is_on(), via::server(), via::proxy_url(), via::proxy().is_none()), (false, None, None, true));
+    assert_eq!(via::ensure(&no_abort()), Ok(()));
+    assert!(playr::dash::agent_with(false).config().proxy().is_none());
+
+    via::turn_on(server_at(HOST)).unwrap();
+
+    let port = proxy_port();
+    assert_ne!(port, 0);
+    assert_eq!(via::proxy_url(), Some(format!("socks5h://127.0.0.1:{port}")));
+    assert_eq!((via::is_on(), via::server()), (true, Some(server_at(HOST))));
+    for https_only in [false, true] {
+        let agent = playr::dash::agent_with(https_only);
+        let proxy = agent.config().proxy().expect("agent_with goes via the server");
+        assert_eq!((proxy.protocol(), proxy.host(), proxy.port()), (ureq::ProxyProtocol::Socks5h, "127.0.0.1", port));
+        assert!(!proxy.resolve_target(), "names must be looked up on the server");
+        assert!(playr::dash::agent_direct(https_only).config().proxy().is_none(), "agent_direct");
+    }
+
+    via::turn_off();
+    assert_eq!((via::is_on(), via::proxy_url(), via::proxy().is_none()), (false, None, true));
+    via::turn_on(server_at(HOST)).unwrap();
+    assert_eq!(proxy_port(), port, "one port for the whole run");
+    assert_eq!(ssh_starts(), 0, "turning on opens nothing by itself");
+}
+
+fn is_direct(url: &str) -> bool {
+    via::proxy().expect("via is on").is_no_proxy(&url.parse().unwrap())
+}
+
+#[test]
+fn addresses_on_this_computer_are_not_proxied_and_all_others_are() {
+    if !in_child("addresses_on_this_computer_are_not_proxied_and_all_others_are") {
+        return;
+    }
+    via::turn_on(server_at(HOST)).unwrap();
+    let cases = [
+        ("http://localhost/a", true),
+        ("http://LocalHost:80/a", true),
+        ("http://sub.localhost/a", true),
+        ("http://127.0.0.1:81/a", true),
+        ("http://[::1]:82/a", true),
+        // Fails at the server rather than go out directly.
+        ("http://127.9.8.7/a", false),
+        ("https://radio.invalid/a", false),
+        ("http://localhost.invalid/a", false),
+        ("http://notlocalhost/a", false),
+        ("http://12.7.0.1/a", false),
+        ("http://192.0.2.1/a", false),
+        ("http://[2001:db8::1]/a", false),
+    ];
+    let mut bad = Vec::new();
+    for (url, expected) in cases {
+        let actual = is_direct(url);
+        expect!(bad, actual == expected, "{url}: direct {actual}, expected {expected}");
+    }
+    finish(bad);
+}
+
+/// Such a name can be anywhere on the internet.
+#[test]
+fn a_host_name_that_starts_like_a_loopback_address_is_proxied() {
+    if !in_child("a_host_name_that_starts_like_a_loopback_address_is_proxied") {
+        return;
+    }
+    via::turn_on(server_at(HOST)).unwrap();
+    assert!(!playr::privacy::is_loopback("http://127.0.0.1.radio.invalid/a"));
+
+    assert!(!is_direct("http://127.0.0.1.radio.invalid/a"), "this name would be fetched directly, past the server");
+    assert!(!is_direct("http://127.radio.invalid/a"), "this name would be fetched directly, past the server");
+}
+
+#[test]
+fn a_request_goes_through_the_tunnel_by_name_and_one_to_this_computer_does_not() {
+    if !in_child("a_request_goes_through_the_tunnel_by_name_and_one_to_this_computer_does_not") {
+        return;
+    }
+    let (server, port) = radio();
+    script("tunnel", port, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    via::ensure(&no_abort()).unwrap();
+
+    let body = |url: &str| playr::dash::agent_with(false).get(url).call().unwrap().body_mut().read_to_vec().unwrap();
+    assert!(body("http://radio.invalid/plain.mp3") == fixture_bytes("radio.mp3"));
+    assert_eq!(logged("ssh", "connect"), [["radio.invalid:80"]]);
+
+    assert!(body(&server.url("/plain.mp3")) == fixture_bytes("radio.mp3"));
+    assert_eq!(logged("ssh", "connect").len(), 1, "an address on this computer went through the tunnel");
+    assert!(playr::dash::agent_direct(false).get(server.url("/plain.mp3")).call().is_ok());
+    assert!(playr::dash::agent_direct(false).get("http://account.invalid/").call().is_err());
+    assert_eq!(logged("ssh", "connect").len(), 1, "a request to an account went through the tunnel");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tunnel.
+
+#[test]
+fn the_tunnel_is_kept_while_it_lives_and_reopened_on_the_same_port_when_it_died_or_for_another_server() {
+    if !in_child("the_tunnel_is_kept_while_it_lives_and_reopened_on_the_same_port_when_it_died_or_for_another_server") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    let first = server_at(HOST);
+    via::turn_on(first.clone()).unwrap();
+    let port = proxy_port();
+
+    via::ensure(&no_abort()).unwrap();
+    via::ensure(&no_abort()).unwrap();
+    let started = logged("ssh", "start");
+    assert_eq!(started.len(), 1, "a living tunnel is used again");
+    let known_hosts = playr::youtube::data_dir().unwrap().join("ssh_known_hosts");
+    assert_eq!(started[0], ssh_args(&first, port, &known_hosts));
+
+    // As when the network drops: ssh ends by itself.
+    kill_fake_ssh();
+    wait_until("the fake ssh to end", Duration::from_secs(5), || !listens(port));
+    via::ensure(&no_abort()).unwrap();
+    assert_eq!((ssh_starts(), proxy_port(), listens(port)), (2, port, true), "a dead tunnel is opened again");
+
+    let other = server_at("other.invalid");
+    via::turn_on(other.clone()).unwrap();
+    via::ensure(&no_abort()).unwrap();
+    let started = logged("ssh", "start");
+    assert_eq!((started.len(), proxy_port()), (3, port));
+    assert_eq!(started[2], ssh_args(&other, port, &known_hosts));
+
+    via::turn_off();
+    wait_until("turning off to end ssh", Duration::from_secs(5), || !listens(port));
+    via::ensure(&no_abort()).unwrap();
+    assert_eq!(ssh_starts(), 3, "nothing opens while via is off");
+}
+
+/// Ends the fake ssh of this test.
+fn kill_fake_ssh() {
+    std::fs::write(bin().join("die"), "").unwrap();
+}
+
+#[test]
+fn a_tunnel_that_cannot_open_says_via_which_server_and_why() {
+    if !in_child("a_tunnel_that_cannot_open_says_via_which_server_and_why") {
+        return;
+    }
+    script("refuse", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+
+    let refused = via::ensure(&no_abort());
+
+    let why = "the server refused the user name or key (a key with a passphrase does not work here)";
+    assert_eq!(refused, Err(format!("{VIA}{why}")));
+    assert_eq!(via::ensure_for("https://radio.invalid/a", &no_abort()), Err(format!("{VIA}{why}")));
+    assert_eq!(ssh_starts(), 2);
+    for url in ["http://127.0.0.1:9/a", "http://localhost/a", "http://[::1]/a"] {
+        assert_eq!(via::ensure_for(url, &no_abort()), Ok(()), "{url}");
+    }
+    assert_eq!(ssh_starts(), 2, "no tunnel is needed on this computer");
+}
+
+#[test]
+fn cancelling_while_connecting_is_prompt_and_leaves_no_ssh() {
+    if !in_child("cancelling_while_connecting_is_prompt_and_leaves_no_ssh") {
+        return;
+    }
+    script("hang", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let abort = Arc::new(no_abort());
+    let set = abort.clone();
+    let setter = std::thread::spawn(move || {
+        wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+        std::thread::sleep(Duration::from_millis(300));
+        set.store(true, Ordering::Relaxed);
+        Instant::now()
+    });
+
+    let result = via::ensure(&abort);
+
+    let took = setter.join().unwrap().elapsed();
+    assert_eq!(result, Err(format!("{VIA}cancelled")));
+    assert!(took < Duration::from_secs(2), "cancelling took {took:?}");
+    let exe = bin().join(exe_name("ssh"));
+    // A running program's file cannot be deleted on Windows.
+    if cfg!(windows) {
+        wait_until("the cancelled ssh to be gone", Duration::from_secs(5), || std::fs::remove_file(&exe).is_ok());
+    }
+}
+
+/// Fails while the fake ssh runs: on Windows a running program's file cannot be deleted.
+fn assert_no_ssh_runs() {
+    if cfg!(windows) {
+        let exe = bin().join(exe_name("ssh"));
+        wait_until("ssh to be gone", Duration::from_secs(5), || std::fs::remove_file(&exe).is_ok());
+    }
+}
+
+#[test]
+fn turning_off_while_connecting_leaves_no_tunnel_and_no_ssh() {
+    if !in_child("turning_off_while_connecting_leaves_no_tunnel_and_no_ssh") {
+        return;
+    }
+    script("hang", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let connecting = std::thread::spawn(|| via::ensure(&no_abort()));
+    wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+    let port = proxy_port();
+
+    via::turn_off();
+
+    let started = Instant::now();
+    let result = connecting.join().unwrap();
+    assert!(result.is_err(), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(3), "it went on connecting for {:?}", started.elapsed());
+    wait_until("the tunnel to be settled", Duration::from_secs(5), || via::connected() == Some(false));
+    assert!(!listens(port));
+    assert_no_ssh_runs();
+}
+
+#[test]
+fn switching_the_server_while_connecting_says_so_and_leaves_no_tunnel_to_the_first() {
+    if !in_child("switching_the_server_while_connecting_says_so_and_leaves_no_tunnel_to_the_first") {
+        return;
+    }
+    script("slow tunnel", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let connecting = std::thread::spawn(|| via::ensure(&no_abort()));
+    wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+    let port = proxy_port();
+
+    via::turn_on(server_at("other.invalid")).unwrap();
+    go();
+
+    assert_eq!(connecting.join().unwrap(), Err(via::SWITCHED.to_string()));
+    assert_eq!((via::connected(), listens(port)), (Some(false), false));
+    assert_no_ssh_runs();
+}
+
+#[test]
+fn waiting_for_another_callers_connection_can_be_cancelled() {
+    if !in_child("waiting_for_another_callers_connection_can_be_cancelled") {
+        return;
+    }
+    script("hang", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let stop_first = Arc::new(no_abort());
+    let stop = stop_first.clone();
+    let first = std::thread::spawn(move || via::ensure(&stop));
+    wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+    assert_eq!(via::connected(), None, "being opened");
+
+    for by_thread in [false, true] {
+        let abort = Arc::new(no_abort());
+        let waiter = {
+            let abort = abort.clone();
+            std::thread::spawn(move || {
+                if by_thread {
+                    via::set_thread_abort(abort);
+                    via::ensure(&no_abort())
+                } else {
+                    via::ensure(&abort)
+                }
+            })
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!waiter.is_finished(), "by thread {by_thread}: it did not wait");
+
+        abort.store(true, Ordering::Relaxed);
+
+        let started = Instant::now();
+        assert_eq!(waiter.join().unwrap(), Err("cancelled".to_string()), "by thread {by_thread}");
+        assert!(started.elapsed() < Duration::from_secs(1), "by thread {by_thread}: {:?}", started.elapsed());
+    }
+    assert!(!first.is_finished(), "the first caller goes on connecting");
+    stop_first.store(true, Ordering::Relaxed);
+    assert_eq!(first.join().unwrap(), Err(format!("{VIA}cancelled")));
+    assert_eq!(ssh_starts(), 1);
+}
+
+#[test]
+fn the_threads_abort_also_cancels_its_own_connecting() {
+    if !in_child("the_threads_abort_also_cancels_its_own_connecting") {
+        return;
+    }
+    script("hang", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let abort = Arc::new(no_abort());
+    let set = abort.clone();
+    let setter = std::thread::spawn(move || {
+        wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+        set.store(true, Ordering::Relaxed);
+        Instant::now()
+    });
+    via::set_thread_abort(abort);
+
+    let result = via::ensure_for("https://radio.invalid/a", &no_abort());
+
+    assert_eq!(result, Err(format!("{VIA}cancelled")));
+    assert!(setter.join().unwrap().elapsed() < Duration::from_secs(2));
+    assert_no_ssh_runs();
+}
+
+#[test]
+fn another_program_on_the_port_is_never_taken_for_the_tunnel() {
+    if !in_child("another_program_on_the_port_is_never_taken_for_the_tunnel") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let taken = proxy_port();
+    let foreign = TcpListener::bind((Ipv4Addr::LOCALHOST, taken)).expect("the port is free until the tunnel opens");
+    foreign.set_nonblocking(true).unwrap();
+
+    via::ensure(&no_abort()).unwrap();
+
+    let port = proxy_port();
+    assert_ne!(port, taken);
+    assert_eq!(via::proxy_url(), Some(format!("socks5h://127.0.0.1:{port}")));
+    assert_eq!(via::proxy().expect("via is on").port(), port);
+    let start = &logged("ssh", "start")[0];
+    assert!(start.contains(&format!("127.0.0.1:{port}")), "{start:?}");
+    let body = playr::dash::agent_with(false).get("http://radio.invalid/plain.mp3").call().unwrap().body_mut().read_to_vec().unwrap();
+    assert!(body == fixture_bytes("radio.mp3"));
+    assert!(foreign.accept().is_err(), "something was sent to the other program");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The route, and what was asked for on another one.
+
+#[test]
+fn the_route_is_empty_when_off_and_the_servers_label_when_on() {
+    if !in_child("the_route_is_empty_when_off_and_the_servers_label_when_on") {
+        return;
+    }
+    assert_eq!(via::route(), "");
+    via::turn_on(server_at(HOST)).unwrap();
+    assert_eq!(via::route(), "tester@server.invalid:2222");
+    via::turn_on(server_at("other.invalid")).unwrap();
+    assert_eq!(via::route(), "tester@other.invalid:2222");
+    via::turn_off();
+    assert_eq!(via::route(), "");
+}
+
+/// A server of files and of one web page, all on this computer.
+fn media_server() -> common::range_http::RangeServer {
+    use common::range_http::{Mode, RangeServer};
+    let tracks: Vec<Value> =
+        ["One", "Two"].iter().map(|n| json!({ "title": format!("Title {n}"), "subtitle": format!("Artist {n}"), "duration": 12_000 })).collect();
+    let data = json!({ "props": { "pageProps": { "state": { "data": { "entity": { "name": "Two Songs", "trackList": tracks } } } } } });
+    let embed = format!("<html><body><script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script></body></html>");
+    RangeServer::start(vec![
+        ("/a.m4a", Mode::Ranged, fixture_bytes("dash_audio.m4a")),
+        ("/v.mp4", Mode::Ranged, fixture_bytes("h264_aac.mp4")),
+        ("/embed/playlist/2PdmdWWClhyLiIkK1fZeuV", Mode::IgnoresRange, embed.into_bytes()),
+    ])
+}
+
+/// A web page on this computer, for every path.
+fn html_page() -> String {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/watch/1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut conn in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && conn.read(&mut byte).is_ok_and(|n| n == 1) {
+                    head.push(byte[0]);
+                }
+                let body = "<html><body><video></video></body></html>";
+                let _ = write!(conn, "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            });
+        }
+    });
+    url
+}
+
+fn youtube_answer(id: &str, sound: &str) -> Value {
+    json!({
+        "id": id, "title": format!("Video {id}"), "duration": 12.0,
+        "formats": [{ "format_id": "140", "url": sound, "vcodec": "none", "acodec": "mp4a.40.2",
+                      "protocol": "https", "ext": "m4a", "language": "en", "abr": 96.0 }],
+    })
+}
+
+/// The two kinds of lookups the player keeps: (what, address, yt-dlp's answer).
+fn lookups(media: &common::range_http::RangeServer) -> Vec<(&'static str, String, Value)> {
+    let youtube = "https://www.youtube.com/watch?v=aB3_-x9Zq0Y".to_string();
+    let page = html_page();
+    let page_answer = json!({ "extractor_key": "TestSite", "title": "A test video", "duration": 2.0,
+        "formats": [{ "format_id": "mid", "url": media.url("/v.mp4"), "protocol": "http", "ext": "mp4", "height": 240 }] });
+    vec![("YouTube", youtube, youtube_answer("aB3_-x9Zq0Y", &media.url("/a.m4a"))), ("page", page, page_answer)]
+}
+
+fn runs_for(address: &str) -> usize {
+    logged("yt-dlp", "start").iter().filter(|a| a.last().is_some_and(|l| l == address)).count()
+}
+
+#[test]
+fn a_lookup_is_used_again_on_its_route_and_not_on_another() {
+    use playr::player::{Player, State};
+    if !in_child("a_lookup_is_used_again_on_its_route_and_not_on_another") {
+        return;
+    }
+    let media = media_server();
+    for (what, address, answer) in lookups(&media) {
+        script_answers(&json!({ address.clone(): answer }), false);
+        let player = Player::new(Box::new(|| {}));
+        // (server, yt-dlp runs after opening there)
+        let steps = [(None, 1), (None, 1), (Some(HOST), 2), (Some(HOST), 2), (Some("other.invalid"), 3), (None, 4)];
+        for (i, (server, runs)) in steps.into_iter().enumerate() {
+            match server {
+                Some(host) => via::turn_on(server_at(host)).unwrap(),
+                None => via::turn_off(),
+            }
+            assert_eq!(play_again(&player, &address), (State::Playing, None), "{what}, step {i}");
+            assert_eq!(runs_for(&address), runs, "{what}, step {i}");
+        }
+    }
+}
+
+/// [`play_in`] after a stop, so that an earlier playback of the same address is not taken for it.
+fn play_again(player: &playr::player::Player, target: &str) -> (playr::player::State, Option<String>) {
+    player.stop();
+    wait_until("idle", Duration::from_secs(10), || player.shared.status().state == playr::player::State::Idle);
+    play_in(player, target)
+}
+
+#[test]
+fn a_switch_during_a_lookup_says_so_and_keeps_nothing() {
+    use playr::player::{Player, State};
+    if !in_child("a_switch_during_a_lookup_says_so_and_keeps_nothing") {
+        return;
+    }
+    let media = media_server();
+    for (what, address, answer) in lookups(&media) {
+        let _ = std::fs::remove_file(bin().join("go"));
+        script_answers(&json!({ address.clone(): answer }), true);
+        let player = Player::new(Box::new(|| {}));
+        player.shared.audio.set_volume(0.0);
+        player.open(address.clone());
+        wait_until(&format!("{what}: yt-dlp to run"), Duration::from_secs(20), || runs_for(&address) == 1);
+
+        via::turn_on(server_at(HOST)).unwrap();
+        go();
+
+        let mut status = player.shared.status();
+        wait_until(&format!("{what}: the lookup to end"), Duration::from_secs(20), || {
+            status = player.shared.status();
+            !matches!(status.state, State::Idle | State::Loading)
+        });
+        assert_eq!((status.state, status.error.as_deref()), (State::Failed, Some(via::SWITCHED)), "{what}");
+        assert_eq!(runs_for(&address), 1, "{what}");
+        // Back on the first route, the answer from before the switch is not there.
+        via::turn_off();
+        assert_eq!(play_again(&player, &address), (State::Playing, None), "{what}");
+        assert_eq!(runs_for(&address), 2, "{what}: the answer from before the switch was kept");
+    }
+}
+
+#[test]
+fn a_next_entry_looked_up_on_another_route_is_looked_up_again() {
+    use playr::player::{Player, State};
+    if !in_child("a_next_entry_looked_up_on_another_route_is_looked_up_again") {
+        return;
+    }
+    let media = media_server();
+    // The child runs this one test; no other thread reads the environment yet.
+    unsafe { std::env::set_var(playr::spotify::EMBED_ENV, media.url("/embed")) };
+    let watch = |id: &str| format!("https://www.youtube.com/watch?v={id}");
+    let sound = media.url("/a.m4a");
+    let answers = json!({
+        "ytsearch5:Artist One Title One": { "entries": [{ "id": "AAAAAAAAAA1", "duration": 12.0 }] },
+        "ytsearch5:Artist Two Title Two": { "entries": [{ "id": "DDDDDDDDDD4", "duration": 12.0 }] },
+        watch("AAAAAAAAAA1"): youtube_answer("AAAAAAAAAA1", &sound),
+        watch("DDDDDDDDDD4"): youtube_answer("DDDDDDDDDD4", &sound),
+    });
+    script_answers(&answers, false);
+    let list = "https://open.spotify.com/playlist/2PdmdWWClhyLiIkK1fZeuV";
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+    player.set_speed(2.0);
+    player.open(list);
+    wait_until("the next entry to be looked up", Duration::from_secs(20), || runs_for(&watch("DDDDDDDDDD4")) == 1);
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(player.shared.status().entry, 0, "entry 1 still plays");
+
+    via::turn_on(server_at(HOST)).unwrap();
+
+    wait_until("entry 2 to play", Duration::from_secs(30), || {
+        let status = player.shared.status();
+        status.entry == 1 && status.state == State::Playing
+    });
+    assert_eq!(runs_for(&watch("DDDDDDDDDD4")), 2, "the lookup from the other route was used");
+}
+
+// ---------------------------------------------------------------------------------------------
+// yt-dlp.
+
+fn run_ytdlp() -> Result<String, String> {
+    playr::youtube::run_quiet(&bin().join(exe_name("yt-dlp")), &["-J", "--", "https://video.invalid/v"], Duration::from_secs(20), &no_abort())
+}
+
+#[test]
+fn ytdlp_gets_the_proxy_while_via_is_on_and_nothing_while_it_is_off() {
+    if !in_child("ytdlp_gets_the_proxy_while_via_is_on_and_nothing_while_it_is_off") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    let direct = vec!["--compat-options", "no-certifi", "-J", "--", "https://video.invalid/v"];
+    assert_eq!(run_ytdlp().map(|s| s.trim().to_string()), Ok("answer".to_string()));
+    assert_eq!((logged("yt-dlp", "start"), ssh_starts()), (vec![direct.iter().map(|s| s.to_string()).collect::<Vec<_>>()], 0));
+
+    via::turn_on(server_at(HOST)).unwrap();
+    assert!(run_ytdlp().is_ok());
+
+    let url = format!("socks5h://127.0.0.1:{}", proxy_port());
+    let expected = ["--compat-options", "no-certifi", "--ignore-config", "--proxy", &url, "-J", "--", "https://video.invalid/v"];
+    assert_eq!(logged("yt-dlp", "start")[1], expected);
+    assert_eq!(ssh_starts(), 1, "the tunnel is opened first");
+
+    via::turn_off();
+    assert!(run_ytdlp().is_ok());
+    assert_eq!(logged("yt-dlp", "start")[2], direct);
+}
+
+#[test]
+fn ytdlp_does_not_run_without_the_tunnel() {
+    if !in_child("ytdlp_does_not_run_without_the_tunnel") {
+        return;
+    }
+    script("refuse", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+
+    let result = run_ytdlp();
+
+    assert!(result.as_ref().is_err_and(|e| e.starts_with(VIA)), "{result:?}");
+    assert_eq!(logged("yt-dlp", "start"), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn youtube_taking_the_server_for_a_bot_is_told_as_that() {
+    if !in_child("youtube_taking_the_server_for_a_bot_is_told_as_that") {
+        return;
+    }
+    let (_server, origin) = radio();
+    let bot = "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies";
+    script("tunnel", origin, Some(bot));
+    assert_eq!(run_ytdlp(), Err("[youtube] abc: Sign in to confirm you're not a bot. Use --cookies".to_string()), "off");
+
+    via::turn_on(server_at(HOST)).unwrap();
+    let refused = run_ytdlp();
+    script("tunnel", origin, Some("ERROR: [youtube] abc: Video unavailable"));
+    let other = run_ytdlp();
+
+    let told = refused.as_ref().err().map_or("", String::as_str);
+    assert!(told.starts_with("YouTube refuses your server: "), "{refused:?}");
+    assert!(told.ends_with("Set a cookies file in the Via server window, or untick Via server"), "{refused:?}");
+    assert_eq!(other, Err("[youtube] abc: Video unavailable".to_string()));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The user's accounts stay direct. The server is on this computer's own network address, which
+// playr takes for another computer.
+
+#[test]
+fn netflix_and_spotify_reads_go_direct_while_via_is_on() {
+    use playr::netflix::{self, Kind, Title};
+    if !in_child("netflix_and_spotify_reads_go_direct_while_via_is_on") {
+        return;
+    }
+    let jpeg = fixture_bytes("solid_50x30.jpg");
+    let routes = vec![
+        own_ip::route("/browse", "text/html", br#"{"authURL":"synthetic-auth"}"#.to_vec(), false, true),
+        own_ip::route("/catalog/series/top/search=Show.json", "application/json", br#"{"metas":[]}"#.to_vec(), false, true),
+        own_ip::route("/art.jpg", "image/jpeg", jpeg.clone(), false, true),
+        own_ip::route("/cover.jpg", "image/jpeg", jpeg, false, true),
+        own_ip::route("/text", "text/plain", b"direct text".to_vec(), false, true),
+    ];
+    let Some(server) = own_ip::OwnServer::start(routes) else {
+        eprintln!("skipped: this computer has no network address other than loopback");
+        return;
+    };
+    for name in [netflix::WEB_ENV, netflix::CINEMETA_ENV, netflix::WIKIDATA_ENV, playr::spotify::EMBED_ENV, playr::spotify_browse::WEB_ENV, playr::spotify_browse::API_ENV] {
+        // The child runs this one test and has started no thread that reads the environment.
+        unsafe { std::env::set_var(name, server.url("").trim_end_matches('/')) };
+    }
+    playr::privacy::set_https_only(false);
+    script("refuse", 0, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    let cookies = playr::cookies::parse(&cookie_line("netflix.com", "n1", "synthetic-1")).unwrap();
+    let title = Title {
+        id: 7,
+        title: "Show".into(),
+        year: None,
+        kind: Kind::Series,
+        synopsis: String::new(),
+        maturity: String::new(),
+        seasons: None,
+        boxart: None,
+    };
+    let got = |path: &str| {
+        let seen = server.seen();
+        seen.iter().any(|s| matches!(s, own_ip::Seen::Get(p) if p.starts_with(path)))
+    };
+
+    assert_eq!(playr::dash::get_text_direct(&server.url("/text"), &[], 1000), Ok("direct text".to_string()));
+    assert_eq!(playr::dash::get_bytes_direct(&server.url("/text"), &[], 1000), Ok(b"direct text".to_vec()));
+    assert!(netflix::fetch_info(&title, 5).is_ok(), "Cinemeta");
+    assert!(netflix::fetch_boxart(&server.url("/art.jpg")).is_ok(), "a Netflix picture");
+    assert!(playr::spotify_browse::fetch_image(&server.url("/cover.jpg")).is_ok(), "a Spotify picture");
+    // The server's answers to these are not usable; that they were asked directly is what counts.
+    let _ = netflix::path_evaluator(&[], &cookies);
+    assert!(got("/browse") && got("/nq/website/"), "Netflix: {:?}", server.seen());
+    let _ = playr::spotify::fetch("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M", Some(&cookies));
+    assert!(got("/playlist/"), "a Spotify list: {:?}", server.seen());
+    let _ = playr::spotify_browse::refresh_hashes();
+    assert!(got("/search"), "Spotify's web player: {:?}", server.seen());
+    let before = server.seen().len();
+    let _ = playr::spotify_browse::call("any", &json!({}), Some(&cookies));
+    assert!(server.seen().len() > before, "a Spotify session");
+    assert_eq!(ssh_starts(), 0, "ssh was started for the user's accounts");
+
+    // The same address read the ordinary way does need the tunnel.
+    let seen = server.seen().len();
+    assert!(playr::dash::get_text(&server.url("/text"), &[], 1000).is_err_and(|e| e.starts_with(VIA)));
+    assert_eq!((ssh_starts(), server.seen().len()), (1, seen), "it went out without the tunnel");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cookies (all made up).
+
+fn cookie_line(domain: &str, name: &str, value: &str) -> String {
+    format!(".{domain}\tTRUE\t/\tTRUE\t0\t{name}\t{value}\n")
+}
+
+fn cookie_file(path: &Path, text: &str) -> String {
+    std::fs::write(path, text).unwrap();
+    path.to_str().unwrap().to_string()
+}
+
+#[test]
+fn the_cookies_field_is_empty_or_names_a_file_with_youtube_or_google_cookies() {
+    let dir = fresh_dir("cookies field");
+    let youtube = cookie_file(&dir.join("youtube cookies.txt"), &cookie_line("youtube.com", "n1", "synthetic-1"));
+    let google = cookie_file(&dir.join("google.txt"), &(cookie_line("bank.invalid", "n2", "synthetic-2") + &cookie_line("google.com", "n3", "synthetic-3")));
+    let bank = cookie_file(&dir.join("bank.txt"), &cookie_line("bank.invalid", "n4", "synthetic-4"));
+    let lookalike = cookie_file(&dir.join("lookalike.txt"), &cookie_line("notyoutube.com", "n5", "synthetic-5"));
+    let other_format = cookie_file(&dir.join("cookies.json"), "{\"cookies\": []}");
+    let empty = cookie_file(&dir.join("empty.txt"), "");
+    let missing = dir.join("missing.txt").to_str().unwrap().to_string();
+    let none_for_youtube = "that cookies file has no YouTube or Google cookies".to_string();
+    let unreadable = "no cookies found; expected a Netscape cookies.txt file (tab-separated)".to_string();
+    let cases: Vec<(String, Result<Option<PathBuf>, String>)> = vec![
+        ("".into(), Ok(None)),
+        (" \t ".into(), Ok(None)),
+        ("\"\"".into(), Ok(None)),
+        (youtube.clone(), Ok(Some(PathBuf::from(&youtube)))),
+        (format!("  \"{youtube}\" "), Ok(Some(PathBuf::from(&youtube)))),
+        (google.clone(), Ok(Some(PathBuf::from(&google)))),
+        (bank, Err(none_for_youtube.clone())),
+        (lookalike, Err(none_for_youtube)),
+        (other_format, Err(unreadable.clone())),
+        (empty, Err(unreadable)),
+    ];
+    let mut bad = Vec::new();
+    for (field, expected) in cases {
+        let actual = via::cookies_from_field(&field);
+        expect!(bad, actual == expected, "cookies_from_field({field:?}) = {actual:?}, expected {expected:?}");
+    }
+    let actual = via::cookies_from_field(&missing);
+    // The system's own words follow.
+    expect!(bad, actual.as_ref().is_err_and(|e| e.starts_with(&format!("cannot read {missing}: "))), "missing file: {actual:?}");
+    finish(bad);
+}
+
+#[test]
+fn only_the_path_of_the_cookies_file_is_kept_and_none_forgets_it() {
+    let dir = fresh_dir("cookies setting");
+    let cookies = PathBuf::from(cookie_file(&dir.join("my ęcookies.txt"), &cookie_line("youtube.com", "n1", "synthetic-1")));
+    let setting = dir.join("new folder").join("setting.txt");
+    assert_eq!(via::load_cookies_path(&setting), None);
+    assert_eq!(via::save_cookies_path(&setting, None), Ok(()), "nothing to forget");
+
+    assert_eq!(via::save_cookies_path(&setting, Some(&cookies)), Ok(()));
+
+    assert_eq!(via::load_cookies_path(&setting), Some(cookies.clone()));
+    assert_eq!(std::fs::read_to_string(&setting).unwrap(), cookies.to_str().unwrap());
+
+    assert_eq!(via::save_cookies_path(&setting, None), Ok(()));
+    assert_eq!((via::load_cookies_path(&setting), setting.exists()), (None, false));
+    std::fs::write(&setting, " \r\n").unwrap();
+    assert_eq!(via::load_cookies_path(&setting), None, "a blank setting");
+}
+
+#[test]
+fn ytdlp_gets_only_vias_cookies_while_via_is_on_and_the_general_ones_while_it_is_off() {
+    if !in_child("ytdlp_gets_only_vias_cookies_while_via_is_on_and_the_general_ones_while_it_is_off") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, Some("ERROR: [youtube] aB3_-x9Zq0Y: refused by the test"));
+    let dir = test_dir();
+    let general = cookie_file(&dir.join("general.txt"), &cookie_line("youtube.com", "general", "synthetic-general"));
+    let own = cookie_file(&dir.join("via.txt"), &(cookie_line("youtube.com", "own", "synthetic-own") + &cookie_line("bank.invalid", "bank", "synthetic-bank")));
+    let player = playr::player::Player::new(Box::new(|| {}));
+    player.set_cookies(Some(general.into())).unwrap();
+    // (on, via's cookies, the cookie value yt-dlp may see)
+    let cases = [
+        (false, None, Some("synthetic-general")),
+        (true, None, None),
+        (true, Some(own.clone()), Some("synthetic-own")),
+        (true, None, None),
+        (false, Some(own), Some("synthetic-general")),
+    ];
+    let mut bad = Vec::new();
+    for (i, (on, own, expected)) in cases.into_iter().enumerate() {
+        if on {
+            via::turn_on(server_at(HOST)).unwrap();
+        } else {
+            via::turn_off();
+        }
+        via::set_cookies(own.clone().map(PathBuf::from));
+        let (runs, seen) = (logged("yt-dlp", "start").len(), logged("yt-dlp", "cookies").len());
+        let url = format!("https://www.youtube.com/watch?v=aB3_-x9Zq{i}Y");
+
+        let (state, _) = play_in(&player, &url);
+
+        let case = format!("case {i}: on {on}, via's cookies {own:?}");
+        let seen: Vec<String> = logged("yt-dlp", "cookies")[seen..].iter().map(|l| l[0].clone()).collect();
+        let values: std::collections::BTreeSet<&str> =
+            seen.iter().flat_map(|t| t.lines()).filter_map(|l| l.split('\t').nth(6)).collect();
+        expect!(bad, state == playr::player::State::Failed, "{case}: {state:?}");
+        expect!(bad, logged("yt-dlp", "start").len() > runs, "{case}: yt-dlp did not run");
+        expect!(bad, values.iter().copied().eq(expected), "{case}: yt-dlp saw {values:?}, expected {expected:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn vias_cookies_are_copied_apart_from_the_general_ones() {
+    use playr::cookies::{parse, ytdlp_copy, ytdlp_via_copy, ytdlp_via_copy_path};
+    if !in_child("vias_cookies_are_copied_apart_from_the_general_ones") {
+        return;
+    }
+    let data = playr::youtube::data_dir().unwrap();
+    let (general, own) = (data.join("yt-dlp-cookies.txt"), data.join("yt-dlp-via-cookies.txt"));
+    let values = |path: &Path| -> Vec<String> {
+        parse(&std::fs::read_to_string(path).unwrap()).unwrap().cookies.into_iter().map(|c| c.value).collect()
+    };
+    let mixed = cookie_line("youtube.com", "n1", "synthetic-1") + &cookie_line("bank.invalid", "n2", "synthetic-2") + &cookie_line("google.com", "n3", "synthetic-3");
+    let bank = parse(&cookie_line("bank.invalid", "n4", "synthetic-4")).unwrap();
+
+    assert_eq!(ytdlp_via_copy_path(), Some(own.clone()));
+    assert_eq!(ytdlp_copy(&parse(&cookie_line("youtube.com", "n5", "synthetic-5")).unwrap()), Some(general.clone()));
+    assert_eq!(ytdlp_via_copy(&parse(&mixed).unwrap()), Some(own.clone()));
+    assert_eq!((values(&general), values(&own)), (vec!["synthetic-5".to_string()], vec!["synthetic-1".to_string(), "synthetic-3".to_string()]));
+
+    assert_eq!(ytdlp_via_copy(&bank), None);
+    assert_eq!((own.exists(), values(&general)), (false, vec!["synthetic-5".to_string()]), "a copy from before stayed, or the general one went");
+}
+
+#[test]
+fn ytdlp_is_not_run_with_the_cookies_of_the_other_route() {
+    use playr::cookies::{parse, ytdlp_copy, ytdlp_via_copy};
+    if !in_child("ytdlp_is_not_run_with_the_cookies_of_the_other_route") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    let jar = parse(&cookie_line("youtube.com", "n1", "synthetic-1")).unwrap();
+    let (general, own) = (ytdlp_copy(&jar).unwrap(), ytdlp_via_copy(&jar).unwrap());
+    let mut bad = Vec::new();
+    // (via on, via's own copy, allowed)
+    for (on, uses_own, allowed) in [(false, false, true), (false, true, false), (true, false, false), (true, true, true)] {
+        if on {
+            via::turn_on(server_at(HOST)).unwrap();
+        }
+        let copy = if uses_own { &own } else { &general };
+        let before = logged("yt-dlp", "start").len();
+        let args = ["-J", "--cookies", copy.to_str().unwrap(), "--", "https://video.invalid/v"];
+
+        let result = playr::youtube::run_quiet(&bin().join(exe_name("yt-dlp")), &args, Duration::from_secs(20), &no_abort());
+
+        let runs = logged("yt-dlp", "start").len() - before;
+        let expected = if allowed { (Ok("answer".to_string()), 1) } else { (Err(via::SWITCHED.to_string()), 0) };
+        let actual = (result.map(|s| s.trim().to_string()), runs);
+        expect!(bad, actual == expected, "on {on}, via's copy {uses_own}: {actual:?}, expected {expected:?}");
+    }
+    finish(bad);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The player.
+
+/// Opens `target` and returns the state once loading is over, with the error.
+fn play(target: &str) -> (playr::player::State, Option<String>) {
+    play_in(&playr::player::Player::new(Box::new(|| {})), target)
+}
+
+fn play_in(player: &playr::player::Player, target: &str) -> (playr::player::State, Option<String>) {
+    use playr::player::State;
+    player.shared.audio.set_volume(0.0);
+    player.open(target);
+    let mut last = player.shared.status();
+    wait_until(&format!("{target} to load"), Duration::from_secs(40), || {
+        last = player.shared.status();
+        last.source == target && !matches!(last.state, State::Idle | State::Loading)
+    });
+    (last.state, last.error)
+}
+
+#[test]
+fn without_the_tunnel_a_remote_address_fails_and_one_on_this_computer_still_plays() {
+    use playr::player::State;
+    if !in_child("without_the_tunnel_a_remote_address_fails_and_one_on_this_computer_still_plays") {
+        return;
+    }
+    let (server, _) = radio();
+    script("refuse", 0, None);
+    playr::privacy::set_https_only(false);
+    via::turn_on(server_at(HOST)).unwrap();
+
+    let why = "the server refused the user name or key (a key with a passphrase does not work here)";
+    assert_eq!(play("http://radio.invalid/stream"), (State::Failed, Some(format!("{VIA}{why}"))));
+    assert_eq!(play("https://www.youtube.com/watch?v=aB3_-x9Zq0Y"), (State::Failed, Some(format!("{VIA}{why}"))));
+    assert_eq!(logged("yt-dlp", "start"), Vec::<Vec<String>>::new(), "yt-dlp ran without the tunnel");
+    let starts = ssh_starts();
+
+    assert_eq!(play(&server.url("/plain.mp3")), (State::Playing, None));
+    assert_eq!(ssh_starts(), starts, "an address on this computer asked for a tunnel");
+}
+
+#[test]
+fn a_remote_stream_plays_through_the_tunnel() {
+    use playr::player::State;
+    if !in_child("a_remote_stream_plays_through_the_tunnel") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    playr::privacy::set_https_only(false);
+    via::turn_on(server_at(HOST)).unwrap();
+
+    assert_eq!(play("http://radio.invalid/stream"), (State::Playing, None));
+    assert!(logged("ssh", "connect").iter().any(|c| c == &["radio.invalid:80"]), "{:?}", logged("ssh", "connect"));
+}
+
+/// The playlist is on this computer, the station in it is not.
+#[test]
+fn a_remote_stream_named_by_a_local_playlist_file_plays_through_the_tunnel_too() {
+    use playr::player::State;
+    if !in_child("a_remote_stream_named_by_a_local_playlist_file_plays_through_the_tunnel_too") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    playr::privacy::set_https_only(false);
+    let list = test_dir().join("station.m3u");
+    std::fs::write(&list, "#EXTM3U\nhttp://radio.invalid/stream\n").unwrap();
+    via::turn_on(server_at(HOST)).unwrap();
+
+    assert_eq!(play(list.to_str().unwrap()), (State::Playing, None));
+}

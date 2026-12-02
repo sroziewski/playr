@@ -2113,12 +2113,12 @@ mod here {
             TEST,
             "remote_mute_failed",
             vec![
-                // Spotify is read again, so the card is back at the real volume.
+                // Spotify is read again at once, so the card is back at the real volume.
                 (
-                    "tick, mute, tick, check, tick",
+                    "tick, mute, tick",
                     refused,
                     vec![format!("Spotify: {PREMIUM_NEEDED}")],
-                    vec![v(64), v(0), v(0), v(0), v(64)],
+                    vec![v(64), v(0), v(64)],
                     vec![get(PLAYER), put_volume(0), get(PLAYER)],
                 ),
                 ("tick", READ_REFUSED, vec![], vec![None], vec![get(PLAYER)]),

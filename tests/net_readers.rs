@@ -407,9 +407,8 @@ mod pipe_reader {
         // (case, the body's error, the (kind, message) the reader must see, through spawn_pipe)
         let cases: Vec<(&str, std::io::Error, (ErrorKind, &str), bool)> = vec![
             ("reset with a message", std::io::Error::new(ErrorKind::ConnectionReset, "reset by the proxy"), (ErrorKind::ConnectionReset, "reset by the proxy"), true),
-            // Forwarded as it is: telling a broken download from a short file is the
-            // ChunkedReader's work, not the pipe's.
-            ("unexpected end", std::io::Error::new(ErrorKind::UnexpectedEof, "peer closed early"), (ErrorKind::UnexpectedEof, "peer closed early"), false),
+            // Not UnexpectedEof, which the demuxer takes for the end of the media.
+            ("unexpected end", std::io::Error::new(ErrorKind::UnexpectedEof, "peer closed early"), (ErrorKind::ConnectionReset, "peer closed early"), false),
             ("other kind", std::io::Error::other("tls: bad record mac"), (ErrorKind::Other, "tls: bad record mac"), true),
             // An error without a message displays as the kind's description.
             ("bare kind", std::io::Error::from(ErrorKind::TimedOut), (ErrorKind::TimedOut, "timed out"), false),
@@ -430,6 +429,34 @@ mod pipe_reader {
             expect(&mut bad, later == [expected.clone(), expected.clone()], format!("{case}: later reads {later:?}, expected {expected:?} twice"));
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn a_server_that_promises_more_bytes_than_it_sends_is_an_error_not_the_end() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/song.mp3", listener.local_addr().unwrap());
+        let body = audio(3000, 4);
+        let sent = body.clone();
+        std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                conn.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 5000\r\n\r\n").unwrap();
+            conn.write_all(&sent).unwrap();
+        });
+
+        let stream = playr::net::open_url(&url, Arc::new(AtomicBool::new(false)), Box::new(|_| {}));
+        let mut source = stream.unwrap_or_else(|e| panic!("{e}")).source;
+        let (got, end) = read_all(&mut source, 700);
+
+        assert_eq!(got, body);
+        let kind = end.expect_err("2000 promised bytes never came").kind();
+        assert_ne!(kind, ErrorKind::UnexpectedEof, "the demuxer takes that for the end of the media");
     }
 
     fn expect(bad: &mut Vec<String>, ok: bool, message: String) {

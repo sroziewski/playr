@@ -507,7 +507,7 @@ pub fn sign_out() {
 
 fn post_form(url: &str, body: &str) -> Result<(u16, String), String> {
     let resp = crate::privacy::fetch(url, |a| {
-        crate::dash::agent_with(a.https_only)
+        crate::dash::agent_direct(a.https_only)
             .post(&a.url)
             .config()
             .http_status_as_error(false)
@@ -529,7 +529,7 @@ fn read_answer(resp: ureq::http::Response<ureq::Body>) -> Result<(u16, String), 
 fn api(method: &str, path: &str, token: &str, body: Option<&str>) -> Result<(u16, String), String> {
     let url = format!("{}{path}", env_or(API_ENV, API_URL).trim_end_matches('/'));
     let resp = crate::privacy::fetch(&url, |a| {
-        let agent = crate::dash::agent_with(a.https_only);
+        let agent = crate::dash::agent_direct(a.https_only);
         let auth = format!("Bearer {token}");
         let sent = match method {
             "GET" => agent.get(&a.url).config().http_status_as_error(false).build().header("Authorization", &auth).call(),

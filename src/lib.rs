@@ -46,6 +46,8 @@ pub mod ui_netflix;
 pub mod ui_spotify;
 pub mod ui_spotify_now;
 pub mod ui_thumbs;
+pub mod ui_via;
 pub mod vdec;
+pub mod via;
 pub mod video_gl;
 pub mod youtube;

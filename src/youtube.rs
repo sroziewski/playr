@@ -585,8 +585,18 @@ pub fn ytdlp_command_args<'a>(args: &[&'a str]) -> Vec<&'a str> {
 /// Runs yt-dlp without a console window, giving up after `timeout` or when `abort` is set.
 /// Returns its standard output, or its last error line when it fails.
 pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &AtomicBool) -> Result<String, String> {
+    crate::via::ensure(abort)?;
+    let via = crate::via::proxy_url();
+    // The cookies were chosen before the route was looked at here, and it may have changed.
+    let cookies = args.iter().position(|a| *a == "--cookies").and_then(|i| args.get(i + 1));
+    let for_via = cookies.map(|c| crate::cookies::ytdlp_via_copy_path().is_some_and(|p| p == Path::new(c)));
+    if for_via.is_some_and(|for_via| for_via != via.is_some()) {
+        return Err(crate::via::SWITCHED.into());
+    }
+    // yt-dlp's own settings file could add other cookies or another proxy.
+    let args: Vec<&str> = via.iter().flat_map(|url| ["--ignore-config", "--proxy", url.as_str()]).chain(args.iter().copied()).collect();
     let mut cmd = Command::new(program);
-    cmd.args(ytdlp_command_args(args)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(ytdlp_command_args(&args)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -624,6 +634,9 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
         Ok(stdout)
     } else {
         let line = stderr.lines().rev().find(|l| l.contains("ERROR")).or(stderr.lines().rev().find(|l| !l.trim().is_empty()));
+        if via.is_some() && stderr.contains("not a bot") {
+            return Err("YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server".into());
+        }
         Err(line.map_or_else(|| format!("yt-dlp failed ({status})"), |l| l.trim().trim_start_matches("ERROR: ").to_string()))
     }
 }
@@ -764,7 +777,11 @@ pub fn resolve(url: &str, cookies: Option<&Path>, abort: &AtomicBool, progress: 
     // Signed-in requests make YouTube demand a JavaScript puzzle be solved before it hands out
     // stream addresses, so cookies are only a fallback for videos that refuse anonymous
     // viewers (age limits, "confirm you are not a bot"), and go together with a runtime.
-    let attempts = attempts(js_runtime(), cookies);
+    let mut attempts = attempts(js_runtime(), cookies);
+    // YouTube asks a server to sign in, so the cookies set up for via are used at once.
+    if crate::via::is_on() && cookies.is_some() {
+        attempts.reverse();
+    }
     let mut first_error = None;
     for (exe, managed) in candidates {
         loop {

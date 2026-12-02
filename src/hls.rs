@@ -455,6 +455,7 @@ fn fetch_from(
             Ok((out, loc.clone()))
         }
         Location::Url(url) => {
+            crate::via::ensure_for(url, &AtomicBool::new(false))?;
             let resp = crate::privacy::fetch(url, |a| {
                 let mut req = agent_with(a.https_only).get(&a.url);
                 for (name, value) in headers {

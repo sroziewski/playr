@@ -727,7 +727,7 @@ fn auth_url(cookies: &CookieJar, fresh: bool) -> Result<String, String> {
     }
     let web = env_or(WEB_ENV, WEB_URL);
     let url = format!("{}/browse", web.trim_end_matches('/'));
-    let html = crate::dash::get_text(&url, &headers(&url, cookies), ANSWER_LIMIT)?;
+    let html = crate::dash::get_text_direct(&url, &headers(&url, cookies), ANSWER_LIMIT)?;
     let auth = parse_auth_url(&html)
         .ok_or("Netflix did not accept the cookies (sign in to netflix.com in the browser and choose a fresh cookies file)")?;
     *AUTH.lock().unwrap() = Some(auth.clone());
@@ -737,7 +737,7 @@ fn auth_url(cookies: &CookieJar, fresh: bool) -> Result<String, String> {
 fn post_paths(url: &str, cookies: &CookieJar, body: &str) -> Result<(u16, String), String> {
     let headers = headers(url, cookies);
     let resp = crate::privacy::fetch(url, |a| {
-        let mut req = crate::dash::agent_with(a.https_only)
+        let mut req = crate::dash::agent_direct(a.https_only)
             .post(&a.url)
             .config()
             .http_status_as_error(false)
@@ -850,11 +850,11 @@ pub fn fetch_info(title: &Title, now: u64) -> Result<Info, String> {
     let kind = title.kind.cinemeta_type();
     let ua = vec![("User-Agent".to_string(), "playr".to_string())];
     let search = format!("{base}/catalog/{kind}/top/search={}.json", url_path_encode(&title.title));
-    let Some(imdb) = pick_cinemeta(&crate::dash::get_text(&search, &ua, ANSWER_LIMIT)?, &title.title, title.year) else {
+    let Some(imdb) = pick_cinemeta(&crate::dash::get_text_direct(&search, &ua, ANSWER_LIMIT)?, &title.title, title.year) else {
         return Ok(Info::not_found(now));
     };
     let meta = format!("{base}/meta/{kind}/{imdb}.json");
-    Ok(parse_cinemeta_meta(&crate::dash::get_text(&meta, &ua, ANSWER_LIMIT)?, now).unwrap_or_else(|| Info::not_found(now)))
+    Ok(parse_cinemeta_meta(&crate::dash::get_text_direct(&meta, &ua, ANSWER_LIMIT)?, now).unwrap_or_else(|| Info::not_found(now)))
 }
 
 /// Netflix titles for an English `query`: Cinemeta's best matches for it (series and films),
@@ -867,7 +867,7 @@ pub fn fetch_english(query: &str) -> Result<Vec<(u64, String)>, String> {
     let mut candidates: Vec<(String, String)> = Vec::new();
     for kind in [Kind::Series, Kind::Films] {
         let url = format!("{base}/catalog/{}/top/search={}.json", kind.cinemeta_type(), url_path_encode(query.trim()));
-        for c in parse_cinemeta_results(&crate::dash::get_text(&url, &ua, ANSWER_LIMIT)?).into_iter().take(ENGLISH_CANDIDATES) {
+        for c in parse_cinemeta_results(&crate::dash::get_text_direct(&url, &ua, ANSWER_LIMIT)?).into_iter().take(ENGLISH_CANDIDATES) {
             if !candidates.iter().any(|have| have.0 == c.0) {
                 candidates.push(c);
             }
@@ -882,7 +882,7 @@ pub fn fetch_english(query: &str) -> Result<Vec<(u64, String)>, String> {
         ("User-Agent".to_string(), "playr/0.1 (desktop media player)".to_string()),
         ("Accept".to_string(), "application/sparql-results+json".to_string()),
     ];
-    let pairs = parse_wikidata(&crate::dash::get_text(&url, &headers, ANSWER_LIMIT)?);
+    let pairs = parse_wikidata(&crate::dash::get_text_direct(&url, &headers, ANSWER_LIMIT)?);
     Ok(candidates
         .iter()
         .flat_map(|(imdb, name)| pairs.iter().filter(move |(i, _)| i == imdb).map(move |(_, nf)| (*nf, name.clone())))
@@ -890,7 +890,7 @@ pub fn fetch_english(query: &str) -> Result<Vec<(u64, String)>, String> {
 }
 
 pub fn fetch_boxart(url: &str) -> Result<crate::browse::Rgb, String> {
-    crate::browse::decode_jpeg(&crate::dash::get_bytes(url, &[], 1 << 20)?)
+    crate::browse::decode_jpeg(&crate::dash::get_bytes_direct(url, &[], 1 << 20)?)
 }
 
 // ---------------------------------------------------------------------------------------------

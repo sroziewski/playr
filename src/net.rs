@@ -244,7 +244,10 @@ pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(
                     Err(e) => {
                         // Recorded before `tx` is dropped, so the reader sees it once the
                         // channel reports the disconnect.
-                        *thread_failure.lock().unwrap() = Some((e.kind(), e.to_string()));
+                        // A connection cut short is not the end of the media, which is what the
+                        // demuxer takes UnexpectedEof for.
+                        let kind = if e.kind() == io::ErrorKind::UnexpectedEof { io::ErrorKind::ConnectionReset } else { e.kind() };
+                        *thread_failure.lock().unwrap() = Some((kind, e.to_string()));
                         break;
                     }
                     Ok(n) => {
@@ -323,6 +326,7 @@ pub fn open_url_with_timeout(
     let mut url = url.trim().to_string();
     let mut every_hop_secure = true;
     for _ in 0..4 {
+        crate::via::ensure_for(&url, &abort)?;
         let resp = crate::privacy::fetch(&url, |a| {
             agent(a.https_only)
                 .get(&a.url)

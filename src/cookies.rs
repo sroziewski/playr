@@ -198,6 +198,25 @@ pub fn remove_ytdlp_copy() -> Result<(), String> {
     }
 }
 
+/// Where the copy of the cookies for YouTube via the user's server is kept, apart from the
+/// general one so that neither can be sent in the other's place.
+pub fn ytdlp_via_copy_path() -> Option<PathBuf> {
+    crate::youtube::data_dir().map(|d| d.join("yt-dlp-via-cookies.txt"))
+}
+
+/// [`ytdlp_copy`] for the cookies set up for via.
+pub fn ytdlp_via_copy(jar: &CookieJar) -> Option<PathBuf> {
+    let subset = jar.for_sites(&["youtube.com", "google.com"]);
+    let path = ytdlp_via_copy_path()?;
+    if subset.cookies.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    std::fs::write(&path, subset.to_netscape()).ok()?;
+    Some(path)
+}
+
 /// Writes the YouTube and Google cookies of `jar` to playr's own copy for yt-dlp and returns
 /// its path, or `None` when there are none.
 pub fn ytdlp_copy(jar: &CookieJar) -> Option<PathBuf> {

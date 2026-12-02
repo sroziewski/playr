@@ -181,7 +181,7 @@ pub fn fetch(url: &str, cookies: Option<&CookieJar>) -> Result<Playlist, String>
     if let Some(header) = cookies.and_then(|jar| jar.header_for(&embed, crate::cookies::now_unix())) {
         headers.push(("Cookie".to_string(), header));
     }
-    let mut list = parse_embed(&crate::dash::get_text(&embed, &headers, 8 << 20)?)?;
+    let mut list = parse_embed(&crate::dash::get_text_direct(&embed, &headers, 8 << 20)?)?;
     if matches!(kind, Kind::Show | Kind::Episode) {
         if let Some(feed) = from_feed(&list, kind) {
             return Ok(feed);
