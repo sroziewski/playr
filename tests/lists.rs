@@ -284,13 +284,23 @@ fn parse_remote_plays_relative_lines_from_the_lists_address_and_nothing_but_http
 }
 
 #[test]
-fn no_station_in_the_radio_catalogue_is_a_playlist_file() {
+fn no_station_in_the_radio_catalogue_but_polskie_radio_is_a_playlist_file() {
     let urls: Vec<&str> = playr::radio::sections().flat_map(|s| s.stations.iter()).map(|s| s.url).collect();
 
     let playlists: Vec<&str> = urls.iter().copied().filter(|url| playr::net::is_playlist_name(url)).collect();
 
     assert!(urls.len() >= 20, "the catalogue has only {} stations", urls.len());
-    assert_eq!(playlists, Vec::<&str>::new());
+    assert_eq!(
+        playlists,
+        [
+            "https://stream11.polskieradio.pl/pr1/pr1.sdp/playlist.m3u8",
+            "https://stream12.polskieradio.pl/pr2/pr2.sdp/playlist.m3u8",
+            "https://stream13.polskieradio.pl/pr3/pr3.sdp/playlist.m3u8",
+            "https://stream14.polskieradio.pl/pr4/pr4.sdp/playlist.m3u8",
+            "https://stream15.polskieradio.pl/pr24/pr24.sdp/playlist.m3u8",
+            "https://stream85.polskieradio.pl/live/rytm.sdp/playlist.m3u8",
+        ]
+    );
 }
 
 #[test]

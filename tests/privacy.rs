@@ -238,6 +238,94 @@ fn strict_fetch_stops_after_https_and_says_why() {
     finish(bad);
 }
 
+/// The catalogue's stations without https; every other address follows the setting.
+const PLAIN_STATIONS: [&str; 5] = [
+    "http://stream3.polskieradio.pl:8918/",
+    "http://stream3.polskieradio.pl:8908/",
+    "http://stream.radiopik.pl:9004/",
+    "http://213.184.18.156:8000/",
+    "http://51.68.135.155/stream",
+];
+
+#[test]
+fn a_station_without_https_is_tried_encrypted_and_then_unencrypted_when_strict() {
+    assert!(privacy::https_only(), "the setting starts on");
+    let mut bad = Vec::new();
+    for url in PLAIN_STATIONS {
+        let secure = url.replacen("http://", "https://", 1);
+        let both = vec![attempt(&secure, true), attempt(url, false)];
+        expect!(bad, privacy::attempts(url) == both, "{url}: {:?}", privacy::attempts(url));
+        let (result, seen) = fetch_with(url, &[(url, Ok("plain body"))]);
+        expect!(bad, (&result, &seen) == (&Ok("plain body".to_string()), &both), "{url}: {result:?} {seen:?}");
+        let (result, seen) = fetch_with(url, &[(&secure, Ok("encrypted body")), (url, Ok("plain body"))]);
+        expect!(bad, result == Ok("encrypted body".to_string()) && seen == both[..1], "{url}, https answers: {result:?} {seen:?}");
+        let (result, seen) = fetch_with(url, &[(&secure, Err("no https")), (url, Err("not there"))]);
+        expect!(bad, result == Err("no https".to_string()) && seen == both, "{url}, nothing answers: {result:?} {seen:?}");
+        expect!(bad, is_unencrypted(url), "{url} plays without the note");
+        let spaced = format!("  {url}\n");
+        expect!(bad, privacy::attempts(&spaced) == both, "{spaced:?}: {:?}", privacy::attempts(&spaced));
+    }
+    finish(bad);
+}
+
+#[test]
+fn addresses_near_a_station_without_https_are_still_refused_when_strict() {
+    assert!(privacy::https_only(), "the setting starts on");
+    let mut cases: Vec<String> = [
+        "http://51.68.135.155/",
+        "http://51.68.135.155",
+        "http://51.68.135.155/stream/",
+        "http://51.68.135.155/stream2",
+        "http://51.68.135.155/Stream",
+        "http://51.68.135.155/stream?x=1",
+        "http://51.68.135.155/stream#x",
+        "http://51.68.135.155/a/../stream",
+        "http://51.68.135.155/%73tream",
+        "http://51.68.135.155:80/stream",
+        "http://51.68.135.155:8000/stream",
+        "http://user@51.68.135.155/stream",
+        "http://51.68.135.155@other.example/stream",
+        "http://51.68.135.155.other.example/stream",
+        "http://other.example/http://51.68.135.155/stream",
+        "http://51.68.135.156/stream",
+        "http://stream3.polskieradio.pl:8918",
+        "http://stream3.polskieradio.pl:8919/",
+        "http://stream3.polskieradio.pl/",
+        "http://STREAM3.polskieradio.pl:8918/",
+        "http://stream3.polskieradio.pl.:8918/",
+        "http://stream4.polskieradio.pl:8918/",
+        "HTTP://stream.radiopik.pl:9004/",
+        "http://stream.radiopik.pl:9004//",
+    ]
+    .map(String::from)
+    .into();
+    // Stations with an http address that do answer https, and so are not exempt.
+    let others: Vec<String> = playr::radio::sections()
+        .flat_map(|s| s.stations)
+        .filter(|s| s.url.starts_with("http://") && !PLAIN_STATIONS.contains(&s.url))
+        .map(|s| s.url.to_string())
+        .collect();
+    assert!(others.len() > 50, "{}", others.len());
+    cases.extend(others);
+    let mut bad = Vec::new();
+    for url in cases {
+        let (result, seen) = fetch_with(&url, &[(&url, Ok("plain body"))]);
+        let secure = seen.iter().all(|a| a.https_only && a.url.starts_with("https://"));
+        expect!(bad, secure && seen.len() == 1, "{url}: {seen:?}");
+        expect!(bad, result.as_ref().is_err_and(|e| e.contains("so it was not opened unencrypted.") && e.ends_with("(no route)")), "{url}: {result:?}");
+        expect!(bad, privacy::attempts(&url) == seen, "{url}: {:?}", privacy::attempts(&url));
+    }
+    finish(bad);
+}
+
+#[test]
+fn the_https_form_of_a_station_without_https_stays_encrypted_only() {
+    for url in PLAIN_STATIONS {
+        let secure = url.replacen("http://", "https://", 1);
+        assert_eq!(privacy::attempts(&secure), [attempt(&secure, true)]);
+    }
+}
+
 #[test]
 fn with_the_setting_off_fetch_falls_back_to_plain_http() {
     if !in_child("with_the_setting_off_fetch_falls_back_to_plain_http", vec![]) {

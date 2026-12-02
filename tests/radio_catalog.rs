@@ -8,13 +8,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use playr::demux::Demuxer;
 use playr::media::{AudioTrack, Packet};
-use playr::radio::{GENRES, RUSSIAN, Section, Station, find_by_url, search, sections};
+use playr::radio::{GENRES, POLISH, POLISH_NAME, RUSSIAN, Section, Station, find_by_url, is_plain, is_polish, search, sections};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 
 fn all_stations() -> Vec<(&'static Section, &'static Station)> {
     sections().flat_map(|s| s.stations.iter().map(move |st| (s, st))).collect()
+}
+
+/// 30 genres and the Russian section of 20 each, and the Polish groups.
+fn all_by_size() -> usize {
+    30 * 20 + 20 + POLISH.iter().map(|s| s.stations.len()).sum::<usize>()
 }
 
 fn names(found: Vec<(&'static Section, &'static Station)>) -> Vec<(&'static str, &'static str)> {
@@ -30,30 +36,90 @@ const HUMOR_FM_BY: &str = "Юмор FM Беларусь (Humor FM Belarus)";
 // ---- catalog shape (criterion 4) ----
 
 #[test]
-fn there_are_twenty_genres_of_ten_stations_each() {
+fn there_are_thirty_genres_of_twenty_stations_each() {
     let sizes: Vec<(&str, usize)> = GENRES.iter().map(|g| (g.name, g.stations.len())).collect();
 
-    assert_eq!(GENRES.len(), 20, "genres: {sizes:?}");
-    let wrong: Vec<&(&str, usize)> = sizes.iter().filter(|(_, n)| *n != 10).collect();
-    assert_eq!(wrong, Vec::<&(&str, usize)>::new(), "genres without exactly 10 stations");
+    assert_eq!(GENRES.len(), 30, "genres: {sizes:?}");
+    let wrong: Vec<&(&str, usize)> = sizes.iter().filter(|(_, n)| *n != 20).collect();
+    assert_eq!(wrong, Vec::<&(&str, usize)>::new(), "genres without exactly 20 stations");
+    for genre in ["Latin", "Disco", "Punk", "Hardstyle", "Synthwave & New Wave", "Lounge", "Gospel & Christian", "Soundtracks", "K-Pop & J-Pop", "World & Celtic"] {
+        assert_eq!(sizes.iter().filter(|(name, _)| *name == genre).count(), 1, "{genre}");
+    }
 }
 
 #[test]
-fn the_russian_section_has_ten_stations_including_humor_fm() {
+fn the_russian_section_has_twenty_stations_including_humor_fm() {
     let station_names: Vec<&str> = RUSSIAN.stations.iter().map(|s| s.name).collect();
 
     assert_eq!(RUSSIAN.name, RUSSIAN_NAME);
-    assert_eq!(RUSSIAN.stations.len(), 10, "{station_names:?}");
+    assert_eq!(RUSSIAN.stations.len(), 20, "{station_names:?}");
     assert!(station_names.iter().any(|n| n.starts_with("Юмор FM")), "no Юмор FM in {station_names:?}");
 }
 
 #[test]
-fn sections_lists_the_genres_then_the_russian_section() {
+fn the_polish_menu_holds_polskie_radio_its_regions_cities_and_networks() {
+    let groups: Vec<&str> = POLISH.iter().map(|s| s.name).collect();
+    assert_eq!(POLISH_NAME, "Polish / Polskie");
+    assert_eq!(groups[..3], ["Polskie Radio", "Regiony Polskiego Radia", "Miasta"]);
+    assert!(groups.len() >= 5, "{groups:?}");
+    assert!(POLISH.iter().all(|s| !s.stations.is_empty()));
+    let has = |group: usize, name: &str| POLISH[group].stations.iter().any(|s| s.name.contains(name));
+    for name in ["(PR1)", "(PR2)", "(PR3)"] {
+        assert!(has(0, name), "{name}");
+    }
+    assert!(has(1, "Radio Olsztyn"));
+    for network in ["RMF FM", "Radio ZET", "Radio Plus", "VOX FM"] {
+        assert!(POLISH.iter().any(|s| s.stations.iter().any(|st| st.name == network)), "{network}");
+    }
+}
+
+#[test]
+fn only_the_polish_groups_are_polish() {
+    assert!(POLISH.iter().all(is_polish));
+    let others: Vec<&str> = GENRES.iter().chain([&RUSSIAN]).filter(|s| is_polish(s)).map(|s| s.name).collect();
+    assert_eq!(others, Vec::<&str>::new());
+}
+
+#[test]
+fn sections_lists_the_genres_then_the_polish_groups_then_the_russian_section() {
     let listed: Vec<&str> = sections().map(|s| s.name).collect();
-    let mut expected: Vec<&str> = GENRES.iter().map(|g| g.name).collect();
+    let mut expected: Vec<&str> = GENRES.iter().chain(POLISH).map(|g| g.name).collect();
     expected.push(RUSSIAN_NAME);
 
     assert_eq!(listed, expected);
+}
+
+/// The same server and path with http and https, or with a slash more, is the same station.
+#[test]
+fn no_station_is_there_twice_under_two_spellings_of_its_address() {
+    let key = |url: &str| url.split_once("://").unwrap().1.trim_end_matches(['/', ';']).to_lowercase();
+    let mut seen = std::collections::HashMap::new();
+    let mut twice = Vec::new();
+    for (section, station) in all_stations() {
+        if let Some(before) = seen.insert(key(station.url), station.url) {
+            twice.push(format!("{} / {}: {} and {before}", section.name, station.name, station.url));
+        }
+    }
+    assert!(seen.len() > 800);
+    assert!(twice.is_empty(), "{}", twice.join("\n"));
+}
+
+#[test]
+fn only_stations_with_an_http_address_are_marked_as_without_https() {
+    let plain: Vec<(&str, &str)> = all_stations().iter().filter(|(_, s)| s.plain).map(|(_, s)| (s.name, s.url)).collect();
+    assert_eq!(
+        plain,
+        [
+            ("Polskie Radio Kierowców", "http://stream3.polskieradio.pl:8918/"),
+            ("Polskie Radio dla Zagranicy", "http://stream3.polskieradio.pl:8908/"),
+            ("Radio PiK (Bydgoszcz)", "http://stream.radiopik.pl:9004/"),
+            ("Radio UWM FM (Olsztyn)", "http://213.184.18.156:8000/"),
+            ("Radio Maryja", "http://51.68.135.155/stream"),
+        ]
+    );
+    for (_, station) in all_stations() {
+        assert_eq!(is_plain(station.url), station.plain, "{}", station.url);
+    }
 }
 
 #[test]
@@ -61,7 +127,9 @@ fn section_names_are_unique() {
     let mut seen = HashSet::new();
     let duplicates: Vec<&str> = sections().map(|s| s.name).filter(|n| !seen.insert(*n)).collect();
 
-    assert_eq!(seen.len(), 21);
+    // 30 genres, the Polish groups and the Russian section.
+    assert_eq!(seen.len(), 30 + POLISH.len() + 1);
+    assert!(!seen.contains(POLISH_NAME), "the Polish menu's own name");
     assert_eq!(duplicates, Vec::<&str>::new());
 }
 
@@ -72,12 +140,12 @@ fn no_url_appears_twice_in_the_catalog() {
     let duplicates: Vec<String> =
         stations.iter().filter(|(_, st)| !seen.insert(st.url)).map(|(s, st)| format!("{} / {}: {}", s.name, st.name, st.url)).collect();
 
-    assert_eq!(stations.len(), 210);
+    assert_eq!(stations.len(), all_by_size());
     assert_eq!(duplicates, Vec::<String>::new());
 }
 
 #[test]
-fn every_url_is_plain_http_or_https_without_whitespace_and_not_hls() {
+fn every_url_is_plain_http_or_https_without_whitespace_and_not_hls_but_polskie_radios() {
     let mut bad = Vec::new();
     for (section, station) in all_stations() {
         let url = station.url;
@@ -88,7 +156,9 @@ fn every_url_is_plain_http_or_https_without_whitespace_and_not_hls() {
         if url.chars().any(char::is_whitespace) {
             bad.push(format!("{what} contains white space"));
         }
-        if url.to_ascii_lowercase().contains(".m3u8") {
+        let polskie_radio = section.name == "Polskie Radio"
+            && url.strip_prefix("https://").and_then(|u| u.split_once('/')).is_some_and(|(host, path)| host.ends_with(".polskieradio.pl") && path.ends_with(".m3u8"));
+        if url.to_ascii_lowercase().contains(".m3u8") && !polskie_radio {
             bad.push(format!("{what} is an HLS playlist"));
         }
     }
@@ -113,7 +183,25 @@ fn search_cases() {
     let humor_both = vec![(RUSSIAN_NAME, HUMOR_FM), (RUSSIAN_NAME, HUMOR_FM_BY)];
     let mut jazz: Vec<(&str, &str)> =
         GENRES.iter().find(|g| g.name == JAZZ).expect("a Jazz genre").stations.iter().map(|s| (JAZZ, s.name)).collect();
-    jazz.push((SOUL, "Jazz Radio Soul"));
+    // Those of other sections with "jazz" in their names.
+    jazz.extend([
+        ("Blues", "Radio Relax - Jazz & Blues"),
+        (SOUL, "Jazz Radio Soul"),
+        ("Latin", "Jazz Radio Latin Jazz"),
+        ("Lounge", "Jazz Radio Lounge"),
+        ("RMF", "RMF Smooth jazz"),
+        ("Stacje internetowe i klubowe", "SmoothJazz.com.pl"),
+        ("Stacje internetowe i klubowe", "Jazzkultura"),
+        (RUSSIAN_NAME, "Радио JAZZ (Radio Jazz)"),
+    ]);
+    let polish: Vec<(&str, &str)> = POLISH.iter().flat_map(|s| s.stations.iter().map(move |st| (s.name, st.name))).collect();
+    let olsztyn = vec![
+        ("Regiony Polskiego Radia", "Radio Olsztyn"),
+        ("Regiony Polskiego Radia", "Radio Warmii i Mazur (Olsztyn)"),
+        ("Miasta", "Radio UWM FM (Olsztyn)"),
+        ("Miasta", "Meloradio Olsztyn"),
+    ];
+    let pr3 = vec![("Polskie Radio", "Polskie Radio Trójka (PR3)")];
 
     let cases: Vec<(&str, &str, Vec<(&str, &str)>)> = vec![
         ("Cyrillic lower case", "юмор", humor_both.clone()),
@@ -123,10 +211,16 @@ fn search_cases() {
         ("other Latin transcription", "jumor", vec![(RUSSIAN_NAME, HUMOR_FM)]),
         ("Cyrillic word only in one station", "русское", vec![(RUSSIAN_NAME, "Русское Радио (Russkoe Radio)")]),
         ("Cyrillic upper case, one station", "РУССКОЕ", vec![(RUSSIAN_NAME, "Русское Радио (Russkoe Radio)")]),
-        // The 10 Jazz stations through the section name, then Jazz Radio Soul in a later section.
+        ("the Polish menu's English name", "polish", polish.clone()),
+        ("the Polish menu's Polish name", "Polskie", polish.clone()),
+        ("a city", "olsztyn", olsztyn.clone()),
+        ("a city and the menu", "POLISH Olsztyn", olsztyn),
+        ("a programme", "PR3", pr3.clone()),
+        ("a Polish letter in capitals", "TRÓJKA", pr3),
+        ("not Polish", "polish techno.fm", vec![]),
         ("section name, in menu order", "jazz", jazz.clone()),
         ("ASCII upper case", "JAZZ", jazz.clone()),
-        ("both words required", "jazz soul", vec![(SOUL, "Jazz Radio Soul")]),
+        ("both words required", "jazz soul", vec![(JAZZ, "JFSR - Jazz Funk Soul Radio"), (SOUL, "Jazz Radio Soul")]),
         ("both words required, other order", "techno sunshine", vec![("Techno", "Sunshine Live Techno")]),
         ("one word only in the section name", "slam house", vec![("House", "SLAM!")]),
         ("surrounding and repeated white space", "  sunshine \t  techno \n", vec![("Techno", "Sunshine Live Techno")]),
@@ -151,9 +245,10 @@ fn search_results_follow_the_menu_order() {
     let found = names(search("radio"));
     let positions: Vec<usize> = found.iter().map(|f| order.iter().position(|o| o == f).expect("a catalog entry")).collect();
 
-    // Counted by hand in src/radio.rs: 58 station names contain "radio" in any case (Latin
-    // letters; "Радио" is Cyrillic and does not count), and no section name does.
-    assert_eq!(found.len(), 58, "{found:?}");
+    // "Радио" is Cyrillic and does not count.
+    let by_name = order.iter().filter(|(section, name)| [section, name].iter().any(|n| n.to_ascii_lowercase().contains("radio"))).count();
+    assert!(by_name > 300, "{by_name}");
+    assert_eq!(found.len(), by_name, "{found:?}");
     let sections_hit: HashSet<&str> = found.iter().map(|(s, _)| *s).collect();
     assert!(sections_hit.len() >= 5, "\"radio\" should span several sections: {sections_hit:?}");
     assert!(positions.windows(2).all(|w| w[0] < w[1]), "results out of menu order: {found:?}");
@@ -188,7 +283,7 @@ fn find_by_url_finds_every_catalog_entry() {
             other => bad.push(format!("{}: {:?}", station.url, other.map(|(s, st)| (s.name, st.name)))),
         }
     }
-    assert_eq!(stations.len(), 210);
+    assert_eq!(stations.len(), all_by_size());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -227,7 +322,7 @@ fn every_section_contains_exactly_the_urls_listed_under_it() {
             }
         }
     }
-    assert_eq!(stations.len(), 210);
+    assert_eq!(stations.len(), all_by_size());
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -253,8 +348,14 @@ fn probe_with(url: &str, abort: &Arc<AtomicBool>) -> Result<String, String> {
     let started = Instant::now();
     let stream = playr::net::open_url_with_timeout(url, abort.clone(), Box::new(|_| {}), STALL_TIMEOUT)?;
     let (ext, mime) = (stream.ext.clone(), stream.mime.clone());
-    let mut demux = playr::demux::open_stream(stream.source, ext.as_deref(), mime.as_deref())
-        .map_err(|e| format!("demux (ext {ext:?}, mime {mime:?}): {e}"))?;
+    let mut demux: Box<dyn Demuxer> = match stream.hls {
+        Some(text) => {
+            let opened = playr::hls::open(&playr::hls::Location::Url(stream.url), Some(text), &[], true, abort.clone());
+            opened.map_err(|e| format!("HLS: {e}"))?.demuxer
+        }
+        None => playr::demux::open_stream(stream.source, ext.as_deref(), mime.as_deref())
+            .map_err(|e| format!("demux (ext {ext:?}, mime {mime:?}): {e}"))?,
+    };
     let container = demux.info().container.clone();
     let track = demux.info().audio.clone().ok_or_else(|| format!("{container}: no audio track"))?;
     let mut decoder = match &track {
