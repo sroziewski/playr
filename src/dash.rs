@@ -42,7 +42,11 @@ const TAIL: u64 = 4096;
 /// replays them instead of downloading them again.
 const REPLAY_LIMIT: usize = 16 << 20;
 /// Attempts per chunk before a broken download is given up.
-const ATTEMPTS: u32 = 3;
+const ATTEMPTS: u32 = 5;
+/// The pause before the first retry of a broken chunk; each further retry waits twice as long
+/// (0.25 + 0.5 + 1 + 2 s), which rides out a dropped Wi-Fi or a proxy hiccup while the
+/// read-ahead and the sound buffer keep playback going.
+pub const RETRY_DELAY: Duration = Duration::from_millis(250);
 
 /// Byte-range access to one remote file.
 pub trait RangeFetch: Send + Sync {
@@ -66,6 +70,7 @@ pub fn agent_with(https_only: bool) -> ureq::Agent {
         .max_redirects(8)
         .https_only(https_only)
         .user_agent("playr/0.1")
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
         .build()
         .into()
 }
@@ -196,12 +201,36 @@ pub struct ChunkedReader {
     chunk_size: u64,
     current: Option<(Box<dyn Read + Send>, u64)>,
     abort: Arc<AtomicBool>,
+    retry_delay: Duration,
 }
 
 impl ChunkedReader {
     pub fn new(fetch: Arc<dyn RangeFetch>, from: u64, chunk_size: u64, abort: Arc<AtomicBool>) -> Self {
         let end = fetch.len();
-        Self { fetch, pos: from.min(end), end, chunk_size: chunk_size.max(1), current: None, abort }
+        Self { fetch, pos: from.min(end), end, chunk_size: chunk_size.max(1), current: None, abort, retry_delay: RETRY_DELAY }
+    }
+
+    /// The same reader with `delay` before its first retry instead of [`RETRY_DELAY`].
+    pub fn with_retry_delay(mut self, delay: Duration) -> Self {
+        self.retry_delay = delay;
+        self
+    }
+
+    /// Counts a failed attempt and waits before the next one. `Err` once the attempts are used
+    /// up, or when the download is cancelled while waiting.
+    fn after_failure(&self, failures: &mut u32, error: impl FnOnce() -> io::Error) -> io::Result<()> {
+        *failures += 1;
+        if *failures >= ATTEMPTS {
+            return Err(error());
+        }
+        let until = std::time::Instant::now() + self.retry_delay * (1 << (*failures - 1));
+        while std::time::Instant::now() < until {
+            if self.abort.load(Ordering::Relaxed) {
+                return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "download cancelled"));
+            }
+            std::thread::sleep(until.saturating_duration_since(std::time::Instant::now()).min(Duration::from_millis(20)));
+        }
+        Ok(())
     }
 }
 
@@ -220,10 +249,7 @@ impl Read for ChunkedReader {
                 match self.fetch.open(self.pos, to) {
                     Ok(reader) => self.current = Some((reader, to)),
                     Err(e) => {
-                        failures += 1;
-                        if failures >= ATTEMPTS {
-                            return Err(io::Error::other(e));
-                        }
+                        self.after_failure(&mut failures, || io::Error::other(e))?;
                         continue;
                     }
                 }
@@ -236,10 +262,8 @@ impl Read for ChunkedReader {
                     let done = self.pos >= *to;
                     self.current = None;
                     if !done {
-                        failures += 1;
-                        if failures >= ATTEMPTS {
-                            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "download broke off"));
-                        }
+                        // Not UnexpectedEof: the demuxer takes that for the end of the media.
+                        self.after_failure(&mut failures, || io::Error::new(io::ErrorKind::ConnectionReset, "download broke off"))?;
                     }
                 }
                 Ok(n) => {
@@ -252,10 +276,8 @@ impl Read for ChunkedReader {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => {
                     self.current = None;
-                    failures += 1;
-                    if failures >= ATTEMPTS {
-                        return Err(e);
-                    }
+                    let kind = if e.kind() == io::ErrorKind::UnexpectedEof { io::ErrorKind::ConnectionReset } else { e.kind() };
+                    self.after_failure(&mut failures, || io::Error::new(kind, e.to_string()))?;
                 }
             }
         }

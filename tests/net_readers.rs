@@ -375,5 +375,117 @@ mod pipe_reader {
         assert!(end.is_ok(), "clean end expected, got {end:?}");
         assert_eq!(got.len(), body.len());
         assert!(got == body, "bytes differ from the body that was sent");
+        assert_eq!(reader.read(&mut [0u8; 16]).map_err(|e| e.kind()), Ok(0), "the end stays the end");
+    }
+
+    /// A body that hands out its steps in order and then reports the end of the stream.
+    struct Scripted(std::collections::VecDeque<std::io::Result<Vec<u8>>>);
+
+    impl Read for Scripted {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.pop_front() {
+                None => Ok(0),
+                Some(Err(e)) => Err(e),
+                Some(Ok(bytes)) => {
+                    assert!(bytes.len() <= buf.len(), "test step larger than the pipe's buffer");
+                    buf[..bytes.len()].copy_from_slice(&bytes);
+                    Ok(bytes.len())
+                }
+            }
+        }
+    }
+
+    /// The `(kind, message)` of a failed read, or the byte count of a successful one.
+    fn outcome(result: std::io::Result<usize>) -> Result<usize, (ErrorKind, String)> {
+        result.map_err(|e| (e.kind(), e.to_string()))
+    }
+
+    #[test]
+    fn a_body_that_fails_reaches_the_reader_as_that_error_after_the_bytes_before_it() {
+        let first = audio(8000, 1);
+        let second = audio(5003, 2);
+        // (case, the body's error, the (kind, message) the reader must see, through spawn_pipe)
+        let cases: Vec<(&str, std::io::Error, (ErrorKind, &str), bool)> = vec![
+            ("reset with a message", std::io::Error::new(ErrorKind::ConnectionReset, "reset by the proxy"), (ErrorKind::ConnectionReset, "reset by the proxy"), true),
+            // Forwarded as it is: telling a broken download from a short file is the
+            // ChunkedReader's work, not the pipe's.
+            ("unexpected end", std::io::Error::new(ErrorKind::UnexpectedEof, "peer closed early"), (ErrorKind::UnexpectedEof, "peer closed early"), false),
+            ("other kind", std::io::Error::other("tls: bad record mac"), (ErrorKind::Other, "tls: bad record mac"), true),
+            // An error without a message displays as the kind's description.
+            ("bare kind", std::io::Error::from(ErrorKind::TimedOut), (ErrorKind::TimedOut, "timed out"), false),
+        ];
+        let mut bad = Vec::new();
+        for (case, error, (kind, message), plain_spawn) in cases {
+            let body = Scripted([Ok(first.clone()), Ok(second.clone()), Err(error), Ok(audio(10, 3))].into());
+            let abort = Arc::new(AtomicBool::new(false));
+            let mut reader =
+                if plain_spawn { spawn_pipe(body, abort) } else { spawn_pipe_with_timeout(body, abort, Duration::from_secs(30)) };
+
+            let (got, end) = read_all(&mut reader, 1000);
+            let later: Vec<_> = (0..2).map(|_| outcome(reader.read(&mut [0u8; 16]))).collect();
+
+            let expected = Err((kind, message.to_string()));
+            expect(&mut bad, got == [first.clone(), second.clone()].concat(), format!("{case}: {} bytes before the error, expected 13003", got.len()));
+            expect(&mut bad, end.as_ref().map_err(|e| (e.kind(), e.to_string())) == Err((kind, message.to_string())), format!("{case}: ended with {end:?}, expected {expected:?}"));
+            expect(&mut bad, later == [expected.clone(), expected.clone()], format!("{case}: later reads {later:?}, expected {expected:?} twice"));
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    fn expect(bad: &mut Vec<String>, ok: bool, message: String) {
+        if !ok {
+            bad.push(message);
+        }
+    }
+
+    #[test]
+    fn an_interrupted_body_read_is_retried_not_reported() {
+        let body = Scripted(
+            [
+                Ok(vec![1, 2, 3]),
+                Err(std::io::Error::new(ErrorKind::Interrupted, "signal")),
+                Err(std::io::Error::new(ErrorKind::Interrupted, "signal again")),
+                Ok(vec![4, 5]),
+            ]
+            .into(),
+        );
+        let mut reader = spawn_pipe(body, Arc::new(AtomicBool::new(false)));
+
+        let (got, end) = read_all(&mut reader, 2);
+
+        assert!(end.is_ok(), "clean end expected, got {end:?}");
+        assert_eq!(got, [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn with_failure_reports_the_recorded_failure_once_the_sent_bytes_are_read() {
+        let (tx, rx) = sync_channel::<Vec<u8>>(8);
+        tx.send(vec![11, 12, 13]).unwrap();
+        drop(tx);
+        let slot = Arc::new(Mutex::new(Some((ErrorKind::PermissionDenied, "proxy said no".to_string()))));
+        let mut reader = PipeReader::with_failure(rx, Arc::new(AtomicBool::new(false)), Duration::from_secs(30), slot);
+        let mut buf = [0u8; 8];
+
+        let first = outcome(reader.read(&mut buf));
+        let bytes = buf[..3].to_vec();
+        let then: Vec<_> = (0..2).map(|_| outcome(reader.read(&mut buf))).collect();
+
+        let failure = Err((ErrorKind::PermissionDenied, "proxy said no".to_string()));
+        assert_eq!((first, bytes), (Ok(3), vec![11, 12, 13]));
+        assert_eq!(then, [failure.clone(), failure]);
+    }
+
+    #[test]
+    fn with_failure_and_an_empty_slot_ends_like_new() {
+        let (tx, rx) = sync_channel::<Vec<u8>>(8);
+        tx.send(vec![21, 22]).unwrap();
+        drop(tx);
+        let mut reader = PipeReader::with_failure(rx, Arc::new(AtomicBool::new(false)), Duration::from_secs(30), Arc::default());
+
+        let (got, end) = read_all(&mut reader, 8);
+
+        assert!(end.is_ok(), "clean end expected, got {end:?}");
+        assert_eq!(got, [21, 22]);
+        assert_eq!(outcome(reader.read(&mut [0u8; 8])), Ok(0));
     }
 }

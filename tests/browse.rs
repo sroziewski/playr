@@ -187,6 +187,12 @@ mod channel_addresses {
     }
 }
 
+/// The arguments yt-dlp is actually run with: every call first switches to the system's
+/// certificate store.
+fn run_with(items: &str, target: &str) -> Vec<String> {
+    [vec!["--compat-options".to_string(), "no-certifi".to_string()], args_with(items, target)].concat()
+}
+
 fn args_with(items: &str, target: &str) -> Vec<String> {
     [
         "-J",
@@ -1195,7 +1201,7 @@ mod fetching {
             more: false,
         };
         assert_eq!(listing, Ok(expected));
-        assert_eq!(calls(), vec![args_with("21:30", "https://www.youtube.com/@OwnerHandle/videos")]);
+        assert_eq!(calls(), vec![run_with("21:30", "https://www.youtube.com/@OwnerHandle/videos")]);
     }
 
     #[test]
@@ -1215,8 +1221,8 @@ mod fetching {
         assert_eq!(
             calls(),
             vec![
-                args_with("11:20", "https://www.youtube.com/@Veritasium/search?query=caf%C3%A9%20%26%20tea"),
-                args_with("1:10", "ytsearch10:zażółć \"gęślą\" jaźń"),
+                run_with("11:20", "https://www.youtube.com/@Veritasium/search?query=caf%C3%A9%20%26%20tea"),
+                run_with("1:10", "ytsearch10:zażółć \"gęślą\" jaźń"),
             ]
         );
     }
@@ -1233,7 +1239,7 @@ mod fetching {
         let listing = fetch(&query, 0, &AtomicBool::new(false), &quiet);
 
         assert_eq!(listing, Err("[youtube:tab] @nobody: This channel does not exist.".to_string()));
-        assert_eq!(calls(), vec![args_with("1:10", "https://www.youtube.com/@nobody/videos")]);
+        assert_eq!(calls(), vec![run_with("1:10", "https://www.youtube.com/@nobody/videos")]);
     }
 
     #[test]
@@ -1246,7 +1252,7 @@ mod fetching {
         let listing = fetch(&Query::Search { text: "anything".into() }, 0, &AtomicBool::new(false), &quiet);
 
         assert!(listing.as_ref().is_err_and(|e| e.starts_with("yt-dlp sent an unreadable answer (")), "{listing:?}");
-        assert_eq!(calls(), vec![args_with("1:10", "ytsearch10:anything")]);
+        assert_eq!(calls(), vec![run_with("1:10", "ytsearch10:anything")]);
     }
 }
 

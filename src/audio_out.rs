@@ -42,6 +42,8 @@ pub struct AudioShared {
     channels: AtomicU32,
     rate: AtomicU32,
     paused: AtomicBool,
+    /// Silent and standing still until a seek has something to play (not the user's pause).
+    held: AtomicBool,
     muted: AtomicBool,
     /// When set, an empty buffer no longer stalls the clock: the callback keeps counting
     /// frames while emitting silence, so video can run past the end of (or a hole in) audio.
@@ -61,6 +63,7 @@ impl Default for AudioShared {
             channels: AtomicU32::new(2),
             rate: AtomicU32::new(48000),
             paused: AtomicBool::new(false),
+            held: AtomicBool::new(false),
             muted: AtomicBool::new(false),
             free_run: AtomicBool::new(false),
             device_error: AtomicBool::new(false),
@@ -90,6 +93,14 @@ impl AudioShared {
 
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn set_held(&self, held: bool) {
+        self.held.store(held, Ordering::Relaxed);
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -196,7 +207,7 @@ impl AudioShared {
     /// `latency` later.
     pub fn render_at(&self, out: &mut [f32], now: Instant, latency: Duration) {
         let channels = self.channels().max(1);
-        if self.is_paused() {
+        if self.is_paused() || self.is_held() {
             out.fill(0.0);
             return;
         }

@@ -368,6 +368,8 @@ pub struct Playback {
     /// The artists of a song, the show of an episode.
     pub by: String,
     pub album: String,
+    /// The player's own volume in percent; `None` when it cannot be set from here.
+    pub volume: Option<u8>,
 }
 
 /// Reads `GET /v1/me/player`; `None` when nothing is loaded (an ad, or an empty answer).
@@ -393,6 +395,11 @@ pub fn parse_playback(answer: &str) -> Option<Playback> {
         title,
         by,
         album,
+        volume: v
+            .pointer("/device/volume_percent")
+            .and_then(Value::as_u64)
+            .filter(|_| v.pointer("/device/supports_volume").and_then(Value::as_bool) != Some(false))
+            .map(|percent| percent.min(100) as u8),
     })
 }
 
@@ -771,6 +778,13 @@ pub fn playback_here() -> Result<Option<Playback>, String> {
 
 pub fn seek(position_ms: u64, device: Option<&str>) -> Result<(), String> {
     let (status, answer) = api_authed("PUT", &on_device(&format!("/v1/me/player/seek?position_ms={position_ms}"), device), None)?;
+    if (200..300).contains(&status) { Ok(()) } else { Err(api_error(status, &answer)) }
+}
+
+/// Sets the player's volume, in percent.
+pub fn set_volume(percent: u8, device: Option<&str>) -> Result<(), String> {
+    let path = format!("/v1/me/player/volume?volume_percent={}", percent.min(100));
+    let (status, answer) = api_authed("PUT", &on_device(&path, device), None)?;
     if (200..300).contains(&status) { Ok(()) } else { Err(api_error(status, &answer)) }
 }
 

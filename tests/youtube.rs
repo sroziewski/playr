@@ -850,6 +850,36 @@ mod open_streams {
     }
 }
 
+mod ytdlp_arguments {
+    use super::{expect, finish};
+    use playr::youtube::{YTDLP_BASE_ARGS, ytdlp_command_args};
+
+    /// yt-dlp's bundled certificate list lacks the authority a company proxy signs with.
+    #[test]
+    fn every_run_checks_certificates_against_the_system_store() {
+        assert_eq!(YTDLP_BASE_ARGS, ["--compat-options", "no-certifi"]);
+    }
+
+    #[test]
+    fn the_base_arguments_come_first_then_the_callers_unchanged_and_in_order() {
+        let url = "https://www.youtube.com/watch?v=aB3_-x9Zq0Y";
+        let cases: [(&str, Vec<&str>); 5] = [
+            ("no arguments", vec![]),
+            ("one argument", vec!["-U"]),
+            ("a video request ending in --", vec!["-J", "--no-playlist", "--no-warnings", "--no-progress", "--", url]),
+            ("a search with spaces and diacritics", vec!["-J", "--flat-playlist", "--", "ytsearch5:Björk  Jóga "]),
+            ("the caller's own compat options", vec!["--compat-options", "no-youtube-unavailable-videos", "--cookies", "c.txt"]),
+        ];
+        let mut bad = Vec::new();
+        for (case, args) in cases {
+            let expected: Vec<&str> = ["--compat-options", "no-certifi"].into_iter().chain(args.iter().copied()).collect();
+            let actual = ytdlp_command_args(&args);
+            expect!(bad, actual == expected, "{case}: {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+}
+
 /// Real YouTube through yt-dlp (downloads it on first use). Not run by default.
 mod network {
     use std::sync::Arc;

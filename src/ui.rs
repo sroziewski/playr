@@ -75,6 +75,8 @@ pub struct App {
     /// The source that was seen ending, so it leaves watch later once.
     ended_seen: Option<String>,
     tray: crate::tray::Tray,
+    /// The source whose resume note is up, and since when.
+    resume_note_up: Option<(String, Instant)>,
 }
 
 #[derive(Default)]
@@ -133,6 +135,7 @@ impl App {
             library_window: LibraryWindow::default(),
             ended_seen: None,
             tray,
+            resume_note_up: None,
         };
         app.spotify.native = app.player.spotify_native();
         if let Some(target) = initial {
@@ -154,6 +157,21 @@ impl App {
     fn set_volume(&mut self, volume: f32) {
         self.volume = volume.clamp(0.0, 1.0);
         self.player.shared.audio.set_volume(self.volume);
+    }
+
+    /// What plays in the Spotify app, when mute is meant for it: playr itself plays nothing
+    /// and shows the Spotify card.
+    fn spotify_to_mute(&self, status: &Status) -> Option<&crate::spotify_app::Playback> {
+        self.spotify_now.shown().map(|(p, _)| p).filter(|_| status.state == State::Idle)
+    }
+
+    fn toggle_mute(&mut self, ctx: &egui::Context, status: &Status) {
+        if self.spotify_to_mute(status).is_some() {
+            self.spotify_now.command(ctx, crate::spotify_remote::Cmd::ToggleMute);
+        } else {
+            let audio = &self.player.shared.audio;
+            audio.set_muted(!audio.is_muted());
+        }
     }
 
     fn skip(&mut self, status: &Status, delta: f64) {
@@ -401,10 +419,7 @@ impl App {
                 Shortcut::LongerStep => self.set_skip_step(controls::step_after(self.skip_step, 1)),
                 Shortcut::VolumeUp => self.set_volume(self.volume + 0.05),
                 Shortcut::VolumeDown => self.set_volume(self.volume - 0.05),
-                Shortcut::Mute => {
-                    let audio = &self.player.shared.audio;
-                    audio.set_muted(!audio.is_muted());
-                }
+                Shortcut::Mute => self.toggle_mute(ctx, status),
                 Shortcut::OpenFile => self.open_dialog(),
                 Shortcut::OpenUrl => self.url_open = true,
                 Shortcut::OpenYouTube => self.browser.show_window(),
@@ -485,6 +500,13 @@ impl App {
             painter.text(center + egui::vec2(0.0, 6.0), Align2::CENTER_TOP, detail, egui::FontId::proportional(15.0), Color32::from_gray(170));
         }
 
+        if let Some(to) = self.player.shared.seeking_to().filter(|_| status.state == State::Playing) {
+            let painter = ui.painter();
+            let galley = painter.layout_no_wrap(format!("Loading {}…", format_time(to)), egui::FontId::proportional(18.0), Color32::WHITE);
+            let at = egui::Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size());
+            painter.rect_filled(at.expand2(egui::vec2(12.0, 6.0)), 6.0, Color32::from_black_alpha(185));
+            painter.galley(at.min, galley, Color32::WHITE);
+        }
         let mut y = rect.top() + 10.0;
         let mut lines: Vec<(String, Color32)> = Vec::new();
         if status.video.is_some()
@@ -494,7 +516,17 @@ impl App {
         if let Some(e) = self.renderer.lock().unwrap().error() {
             lines.push((e.to_string(), Color32::from_rgb(255, 120, 120)));
         }
-        lines.extend(status.notes.iter().map(|n| (n.clone(), Color32::from_rgb(255, 200, 110))));
+        let resumed = status.notes.iter().any(|n| n.starts_with(controls::RESUME_NOTE));
+        if !resumed {
+            self.resume_note_up = None;
+        } else if self.resume_note_up.as_ref().is_none_or(|(source, _)| *source != status.source) {
+            self.resume_note_up = Some((status.source.clone(), Instant::now()));
+        }
+        let up = self.resume_note_up.as_ref().map_or(Duration::ZERO, |(_, at)| at.elapsed());
+        if resumed && up < controls::RESUME_NOTE_FOR {
+            ui.ctx().request_repaint_after(controls::RESUME_NOTE_FOR - up);
+        }
+        lines.extend(status.notes.iter().filter(|n| controls::note_shown(n, up)).map(|n| (n.clone(), Color32::from_rgb(255, 200, 110))));
         for (text, color) in lines {
             let galley = ui.painter().text(egui::pos2(rect.left() + 12.0, y), Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), color);
             y += galley.height() + 4.0;
@@ -618,9 +650,13 @@ impl App {
                 }
             });
             ui.separator();
-            let muted = shared.audio.is_muted();
-            if ui.button(if muted { "🔇" } else { "🔊" }).on_hover_text("Mute (M)").clicked() {
-                shared.audio.set_muted(!muted);
+            let muted = match self.spotify_to_mute(status) {
+                Some(p) => p.volume == Some(0),
+                None => shared.audio.is_muted(),
+            };
+            let mute = egui::Button::selectable(muted, if muted { "🔇 Unmute" } else { "🔊 Mute" });
+            if ui.add(mute).on_hover_text("Mute or unmute (M)").clicked() {
+                self.toggle_mute(ctx, status);
             }
             ui.spacing_mut().slider_width = 90.0;
             let mut volume = self.volume;

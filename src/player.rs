@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -40,7 +40,9 @@ const AUDIO_BUFFER_FILE: f64 = 0.6;
 const AUDIO_BUFFER_LIVE: f64 = 3.0;
 /// A seek decodes forward from the previous keyframe to the exact target only when that costs
 /// at most this many seconds of video; farther than that it resumes at the keyframe.
-const PRECISE_SEEK_WINDOW: f64 = 3.0;
+const PRECISE_SEEK_WINDOW: f64 = 12.0;
+/// Seconds of sound to have queued before playback goes on after a seek.
+const SEEK_AUDIO: f64 = 0.3;
 /// Audio that starts later than the resume point is held back with silence, up to this much.
 const MAX_AUDIO_PAD_SECS: f64 = 60.0;
 /// Audio within this distance of the resume point is played as it is.
@@ -98,11 +100,23 @@ struct Clock {
     speed: f64,
 }
 
+/// A seek under way: time stands at its target until there is something to play there.
+#[derive(Clone, Copy)]
+struct Hold {
+    target: f64,
+    /// Which seek this is; a newer one takes over, and an older one finishing leaves it alone.
+    id: u64,
+    /// The pipeline is at the target; queued pictures belong to it.
+    landed: bool,
+}
+
 pub struct Shared {
     pub audio: Arc<AudioShared>,
     frames: Mutex<VecDeque<VideoFrame>>,
     status: Mutex<Status>,
     clock: Mutex<Clock>,
+    hold: Mutex<Option<Hold>>,
+    seeks: AtomicU64,
     /// Set after open and seek so the first decoded picture is shown even while paused.
     force_show: AtomicBool,
     /// Abort flag of the session being opened or played; lets the UI thread cut short a
@@ -138,6 +152,8 @@ impl Shared {
             audio: Arc::new(AudioShared::default()),
             frames: Mutex::new(VecDeque::new()),
             status: Mutex::new(Status::default()),
+            hold: Mutex::new(None),
+            seeks: AtomicU64::new(0),
             clock: Mutex::new(Clock { base: 0.0, use_audio: false, wall_accum: 0.0, wall_anchor: None, speed: 1.0 }),
             force_show: AtomicBool::new(false),
             abort: Mutex::new(Arc::new(AtomicBool::new(false))),
@@ -184,12 +200,56 @@ impl Shared {
     }
 
     fn fail(&self, error: String) {
+        self.drop_hold();
         self.set_paused(true);
         self.update_status(|st| st.set_failed(error));
     }
 
-    /// Current playback position in seconds.
+    /// Where a seek that has nothing to play yet is going.
+    pub fn seeking_to(&self) -> Option<f64> {
+        self.hold.lock().unwrap().map(|h| h.target)
+    }
+
+    fn hold_at(&self, target: f64, id: u64, landed: bool) {
+        let mut hold = self.hold.lock().unwrap();
+        if hold.is_some_and(|h| h.id > id) {
+            return;
+        }
+        *hold = Some(Hold { target, id, landed });
+        self.audio.set_held(true);
+    }
+
+    /// Lets playback go on after seek `id`, unless a newer seek is under way.
+    fn release_hold(&self, id: u64) {
+        let mut hold = self.hold.lock().unwrap();
+        let Some(held) = hold.filter(|h| h.id <= id) else { return };
+        // Wall time has been running since the seek; with the device as the clock nothing was
+        // played meanwhile, and its base is the target already.
+        let use_audio = self.clock.lock().unwrap().use_audio;
+        if !use_audio {
+            self.restart_clock(held.target, None);
+        }
+        *hold = None;
+        self.audio.set_held(false);
+        drop(hold);
+        (self.repaint)();
+    }
+
+    fn drop_hold(&self) {
+        let mut hold = self.hold.lock().unwrap();
+        *hold = None;
+        self.audio.set_held(false);
+    }
+
+    fn unlanded(&self) -> bool {
+        self.hold.lock().unwrap().is_some_and(|h| !h.landed)
+    }
+
+    /// Current playback position in seconds; the target while a seek is under way.
     pub fn position(&self) -> f64 {
+        if let Some(target) = self.seeking_to() {
+            return target;
+        }
         let c = self.clock.lock().unwrap();
         if c.use_audio {
             c.base + self.audio.heard_secs()
@@ -294,6 +354,10 @@ impl Shared {
     /// the next one is due. Pictures that are already overdue are skipped, which is what keeps
     /// video in step with audio when decoding falls behind.
     pub fn take_due_frame(&self) -> (Option<VideoFrame>, Option<f64>) {
+        // What is queued is still from before the jump.
+        if self.unlanded() {
+            return (None, None);
+        }
         let pos = self.position();
         let mut q = self.frames.lock().unwrap();
         let mut latest = None;
@@ -340,7 +404,7 @@ impl Shared {
 
 enum Cmd {
     Open(String, Option<Choice>, Option<usize>),
-    Seek(f64),
+    Seek(f64, u64),
     Stop,
     Quit,
 }
@@ -459,8 +523,15 @@ impl Player {
         self.shared.resume.set_flag(resume::SPOTIFY_NATIVE, on);
     }
 
+    /// Jumps to `secs`. Time stands there from now on, and goes on once the picture of that
+    /// moment and some sound are ready.
     pub fn seek(&self, secs: f64) {
-        let _ = self.tx.send(Cmd::Seek(secs));
+        let id = self.shared.seeks.fetch_add(1, Ordering::Relaxed) + 1;
+        let status = self.shared.status();
+        if status.seekable && matches!(status.state, State::Playing | State::Ended) {
+            self.shared.hold_at(seek_target(secs, status.duration), id, false);
+        }
+        let _ = self.tx.send(Cmd::Seek(secs, id));
     }
 
     pub fn stop(&self) {
@@ -547,7 +618,7 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                             entry = newer_entry;
                             seek_after = None;
                         }
-                        Ok(Cmd::Seek(to)) => seek_after = Some(to),
+                        Ok(Cmd::Seek(to, id)) => seek_after = Some((to, id)),
                         Ok(other) => {
                             queued = Some(other);
                             break;
@@ -556,12 +627,15 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                     }
                 }
                 if queued.is_none() {
-                    queued = seek_after.map(Cmd::Seek);
+                    queued = seek_after.map(|(to, id)| Cmd::Seek(to, id));
                 }
                 save_resume(&shared);
                 // Drop the old session first so its device and download are released.
                 session = None;
                 begin_loading(&shared, &target);
+                if let Some((to, id)) = seek_after {
+                    shared.hold_at(to.max(0.0), id, false);
+                }
                 let opened = catch_unwind(AssertUnwindSafe(|| Session::open(&shared, &target, choice.as_ref(), entry)));
                 let failed = !matches!(opened, Ok(Ok(_)));
                 let failed_title = spotify_entry_label(&shared, &target, entry).unwrap_or_else(|| shared.status().title);
@@ -591,11 +665,11 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                     shared.skipped.lock().unwrap().clear();
                 }
             }
-            Some(Cmd::Seek(mut to)) => {
+            Some(Cmd::Seek(mut to, mut id)) => {
                 // Dragging the seek bar queues many seeks; only the newest one matters.
                 loop {
                     match rx.try_recv() {
-                        Ok(Cmd::Seek(newer)) => to = newer,
+                        Ok(Cmd::Seek(newer, newer_id)) => (to, id) = (newer, newer_id),
                         Ok(other) => {
                             queued = Some(other);
                             break;
@@ -603,8 +677,11 @@ fn run(shared: Arc<Shared>, rx: Receiver<Cmd>) {
                         Err(_) => break,
                     }
                 }
+                if session.is_none() {
+                    shared.release_hold(id);
+                }
                 if let Some(s) = session.as_mut()
-                    && catch_unwind(AssertUnwindSafe(|| s.seek(&shared, to))).is_err()
+                    && catch_unwind(AssertUnwindSafe(|| s.seek(&shared, to, id))).is_err()
                 {
                     session = None;
                     shared.fail("playback stopped: internal error while seeking".into());
@@ -642,20 +719,28 @@ fn resume_into_stored_point(shared: &Arc<Shared>, session: &mut Option<Session>)
     // The file at that path may have changed since: its own length decides, when known.
     let duration = status.duration.or(stored.duration);
     let Some(to) = clamp_and_filter(stored.position, duration) else { return };
-    match catch_unwind(AssertUnwindSafe(|| s.seek(shared, to))) {
-        Ok(true) => shared.note(format!("Continued from {} (Home: from the start)", crate::media::format_time(to))),
+    let id = shared.seeks.load(Ordering::Relaxed);
+    match catch_unwind(AssertUnwindSafe(|| s.seek(shared, to, id))) {
+        Ok(true) => shared.note(format!("{}{} (Home: from the start)", crate::controls::RESUME_NOTE, crate::media::format_time(to))),
         // The seek failed and ran the session into its end; start over rather than keep a
         // point that cannot be reached.
         _ => {
             shared.resume.forget(&status.source, entry);
-            if catch_unwind(AssertUnwindSafe(|| s.seek(shared, 0.0))).is_err() {
+            if catch_unwind(AssertUnwindSafe(|| s.seek(shared, 0.0, id))).is_err() {
                 shared.fail("cannot go back to the start after a failed resume".into());
             }
         }
     }
 }
 
+/// Where a seek to `secs` goes in media `duration` long: not quite the very end.
+fn seek_target(secs: f64, duration: Option<f64>) -> f64 {
+    let end = duration.unwrap_or(f64::MAX);
+    if secs.is_finite() { secs.clamp(0.0, (end - 0.25).max(0.0)) } else { 0.0 }
+}
+
 fn begin_loading(shared: &Shared, target: &str) {
+    shared.drop_hold();
     shared.clear_frames();
     shared.bitrate.lock().unwrap().clear();
     shared.audio.reset();
@@ -996,6 +1081,8 @@ struct Session {
     on_wall_clock: bool,
     scratch: Vec<f32>,
     frames_out: u64,
+    /// The seek whose picture and sound are awaited, and whether its picture is there.
+    awaiting: Option<(u64, bool)>,
     decoder_panics: u32,
     audio_failures: u32,
     device_reopens: u32,
@@ -1309,6 +1396,7 @@ impl Session {
             wait_key: None,
             scratch: Vec::new(),
             frames_out: 0,
+            awaiting: None,
             decoder_panics: 0,
             audio_failures: 0,
             device_reopens: 0,
@@ -1374,11 +1462,24 @@ impl Session {
             self.tail.extend(tail.into_iter().filter(|f| f.pts + 1e-3 >= self.resume_at));
             return true;
         }
+        self.release_when_ready(shared);
         if need_v && let Some(frame) = self.tail.pop_front() {
+            self.picture_is_there();
             shared.push_frame(frame);
             return true;
         }
 
+        // After a seek its picture comes first; it is shown while the sound still loads.
+        if need_v && self.vdec.is_some() && self.awaiting.is_some_and(|(_, shown)| !shown) {
+            if let Some((pts, data)) = self.pending_v.pop_front() {
+                self.on_video(shared, pts, &data);
+                return true;
+            }
+            if can_read {
+                self.read_one(shared, false, true);
+                return true;
+            }
+        }
         // Audio first: it is cheap, and an audio underrun is far more noticeable than a late
         // video frame.
         if need_a {
@@ -1401,8 +1502,28 @@ impl Session {
                 return true;
             }
         }
+        // Every buffer is full or there is nothing more to read: no use waiting any longer.
+        if let Some((id, _)) = self.awaiting.take() {
+            shared.release_hold(id);
+        }
         self.housekeeping(shared);
         false
+    }
+
+    fn picture_is_there(&mut self) {
+        if let Some((_, shown)) = &mut self.awaiting {
+            *shown = true;
+        }
+    }
+
+    fn release_when_ready(&mut self, shared: &Shared) {
+        let Some((id, shown)) = self.awaiting else { return };
+        let picture = shown || (self.vdec.is_none() && self.tail.is_empty());
+        let sound = self.adec.is_none() || shared.audio.buffered_secs() >= SEEK_AUDIO;
+        if picture && sound {
+            self.awaiting = None;
+            shared.release_hold(id);
+        }
     }
 
     /// Keeps time moving when the audio track cannot drive the clock: lets the device count
@@ -1490,7 +1611,8 @@ impl Session {
             }
             return;
         }
-        if !self.pending_v.is_empty() || !self.pending_a.is_empty() || !self.tail.is_empty() || self.finished {
+        // A jump already asked for reads as the position, but this is not its end.
+        if shared.unlanded() || !self.pending_v.is_empty() || !self.pending_a.is_empty() || !self.tail.is_empty() || self.finished {
             return;
         }
         let audio_done = self.out.is_none() || shared.audio.buffered_frames() == 0;
@@ -1532,6 +1654,9 @@ impl Session {
                         continue;
                     }
                     self.frames_out += 1;
+                    if let Some((_, shown)) = &mut self.awaiting {
+                        *shown = true;
+                    }
                     shared.push_frame(f);
                 }
                 if self.frames_out == 0 && dec.errors() > 60 && !self.reported_video_failure {
@@ -1651,12 +1776,13 @@ impl Session {
     }
 
     /// Returns whether the demuxer reached the target (a failed seek runs into the end).
-    fn seek(&mut self, shared: &Arc<Shared>, target: f64) -> bool {
+    fn seek(&mut self, shared: &Arc<Shared>, target: f64, id: u64) -> bool {
         if !self.seekable {
+            shared.release_hold(id);
             return false;
         }
-        let end = self.info.duration.unwrap_or(f64::MAX);
-        let target = if target.is_finite() { target.clamp(0.0, (end - 0.25).max(0.0)) } else { 0.0 };
+        let target = seek_target(target, self.info.duration);
+        shared.hold_at(target, id, false);
         shared.bitrate.lock().unwrap().clear();
         self.pending_v.clear();
         self.pending_a.clear();
@@ -1697,6 +1823,13 @@ impl Session {
             self.vdec = None;
         }
         let succeeded = !failed;
+        if failed {
+            self.awaiting = None;
+            shared.release_hold(id);
+        } else {
+            self.awaiting = Some((id, false));
+            shared.hold_at(resume, id, true);
+        }
         shared.force_show.store(true, Ordering::Relaxed);
         // Seeking away from the end resumes playback; a seek while paused stays paused.
         if std::mem::take(&mut self.finished) {

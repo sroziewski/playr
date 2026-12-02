@@ -1755,7 +1755,7 @@ mod here {
     use super::*;
     use eframe::egui;
     use playr::spotify_app::{Playback, Stopped, is_this_computer, parse_playback, parse_playback_here};
-    use playr::spotify_remote::{Cmd, Remote, next_check, playr_resumed, playr_took_over, position_at, stop_note};
+    use playr::spotify_remote::{Cmd, Remote, UNMUTE_VOLUME, mute_target, next_check, playr_resumed, playr_took_over, position_at, stop_note};
     use std::sync::atomic::AtomicU64;
 
     const PLAYER: &str = "/v1/me/player";
@@ -1817,6 +1817,7 @@ mod here {
             title: "Jóga".into(),
             by: "Björk, Guest Two".into(),
             album: "Homogenic".into(),
+            volume: Some(64),
         }
     }
 
@@ -1853,6 +1854,12 @@ mod here {
         /// How long `GET /v1/me/player` and `PUT /pause` take to answer.
         read_delay_ms: u64,
         pause_delay_ms: u64,
+        /// The player's volume; `None`: it cannot be set.
+        volume: Option<u8>,
+        /// The answer to `PUT /volume`; a 2xx one sets it.
+        set_volume: Answer,
+        /// `GET /v1/me/player` is refused with a 500 after this many reads.
+        reads_allowed: usize,
     }
 
     const PLAYING_HERE: Scene = Scene {
@@ -1866,6 +1873,9 @@ mod here {
         bare: false,
         read_delay_ms: 0,
         pause_delay_ms: 0,
+        volume: Some(64),
+        set_volume: (204, ""),
+        reads_allowed: usize::MAX,
     };
     const PAUSED_HERE: Scene = Scene { playing: false, ..PLAYING_HERE };
     const NOTHING: Scene = Scene { device: None, ..PLAYING_HERE };
@@ -1877,13 +1887,20 @@ mod here {
         let playing = Arc::new(AtomicBool::new(scene.playing));
         let progress = Arc::new(AtomicU64::new(scene.progress_ms));
         let gone = Arc::new(AtomicBool::new(false));
+        let volume = Arc::new(AtomicU64::new(scene.volume.unwrap_or(0).into()));
+        let reads = AtomicU64::new(0);
         Server::start(move |req, _| match (req.method.as_str(), req.route()) {
             ("GET", PLAYER) => {
                 std::thread::sleep(Duration::from_millis(scene.read_delay_ms));
+                let read = reads.fetch_add(1, Ordering::SeqCst) as usize;
                 match scene.device {
-                    _ if scene.read_refused => (500, SERVER_ERROR.into()),
+                    _ if scene.read_refused || read >= scene.reads_allowed => (500, SERVER_ERROR.into()),
                     Some(d) if !gone.load(Ordering::SeqCst) => {
-                        (200, player_answer_of(d, scene.kind, playing.load(Ordering::SeqCst), progress.load(Ordering::SeqCst), scene.bare))
+                        let answer = player_answer_of(d, scene.kind, playing.load(Ordering::SeqCst), progress.load(Ordering::SeqCst), scene.bare);
+                        let mut answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+                        answer["device"]["volume_percent"] = json!(volume.load(Ordering::SeqCst));
+                        answer["device"]["supports_volume"] = json!(scene.volume.is_some());
+                        (200, answer.to_string())
                     }
                     _ => (204, String::new()),
                 }
@@ -1909,9 +1926,283 @@ mod here {
                 }
                 (204, String::new())
             }
+            ("PUT", VOLUME) => {
+                let percent = req.path.split_once("volume_percent=").and_then(|(_, v)| v.split('&').next()?.parse().ok());
+                if let (true, Some(percent)) = ((200..300).contains(&scene.set_volume.0), percent) {
+                    volume.store(percent, Ordering::SeqCst);
+                }
+                (scene.set_volume.0, scene.set_volume.1.into())
+            }
             ("POST", _) => (204, String::new()),
             _ => (404, String::new()),
         })
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Mute.
+
+    const VOLUME: &str = "/v1/me/player/volume";
+
+    fn put_volume(percent: u8) -> (String, String) {
+        put(&format!("{VOLUME}?volume_percent={percent}&{ON_DEVICE}"))
+    }
+
+    #[test]
+    fn the_volume_is_read_from_the_player_unless_it_cannot_be_set() {
+        let cases = [
+            ("no statement whether it can be set", json!({ "volume_percent": 37 }), Some(37)),
+            ("settable", json!({ "volume_percent": 41, "supports_volume": true }), Some(41)),
+            ("not settable", json!({ "volume_percent": 43, "supports_volume": false }), None),
+            ("silent", json!({ "volume_percent": 0, "supports_volume": true }), Some(0)),
+            ("at most", json!({ "volume_percent": 100 }), Some(100)),
+            ("just above", json!({ "volume_percent": 101 }), Some(100)),
+            ("more than a byte holds", json!({ "volume_percent": 300 }), Some(100)),
+            ("absent", json!({ "supports_volume": true }), None),
+            ("null", json!({ "volume_percent": null }), None),
+            ("text", json!({ "volume_percent": "37" }), None),
+        ];
+        let mut bad = Vec::new();
+        for (case, device, expected) in cases {
+            let answer = json!({ "device": device, "item": { "name": "Song V", "duration_ms": 1000 } }).to_string();
+            let actual = parse_playback(&answer).map(|p| p.volume);
+            expect!(bad, actual == Some(expected), "{case}: {device} gives {actual:?}, expected Some({expected:?})");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn setting_the_volume_is_a_put_with_the_percent_and_the_escaped_player_and_a_refusal_is_returned() {
+        const TEST: &str = "here::setting_the_volume_is_a_put_with_the_percent_and_the_escaped_player_and_a_refusal_is_returned";
+        if child_writes(|| {
+            shown([
+                spotify_app::set_volume(37, Some(DEVICE_ID)),
+                spotify_app::set_volume(0, None),
+                spotify_app::set_volume(100, Some("")),
+                spotify_app::set_volume(101, None),
+                spotify_app::set_volume(255, Some(DEVICE_ID)),
+                spotify_app::set_volume(11, None),
+                spotify_app::set_volume(12, None),
+            ])
+        }) {
+            return;
+        }
+        let server = Server::start(|req, _| match req.path.rsplit_once('=').map(|(_, v)| v) {
+            Some("11") => (403, PREMIUM_REFUSAL.into()),
+            Some("12") => (500, SERVER_ERROR.into()),
+            _ => (204, String::new()),
+        });
+        let dir = signed_in_dir("set_volume");
+
+        let actual = run_child(TEST, &dir, &server, &[]);
+
+        assert_eq!(actual, shown([ok(), ok(), ok(), ok(), ok(), err(PREMIUM_NEEDED), err(REFUSED_500)]));
+        let bare = |percent: u8| put(&format!("{VOLUME}?volume_percent={percent}"));
+        assert_eq!(server.log(), [put_volume(37), bare(0), bare(100), bare(100), put_volume(100), bare(11), bare(12)]);
+    }
+
+    #[test]
+    fn mute_silences_a_player_with_sound_and_brings_back_a_silent_one() {
+        assert_eq!(UNMUTE_VOLUME, 50);
+        let cases = [
+            (64, None, 0),
+            (64, Some(30), 0),
+            (1, None, 0),
+            (100, Some(0), 0),
+            (0, Some(64), 64),
+            (0, Some(1), 1),
+            (0, Some(0), 50),
+            (0, None, 50),
+        ];
+        let mut bad = Vec::new();
+        for (volume, before, expected) in cases {
+            let actual = mute_target(volume, before);
+            expect!(bad, actual == expected, "mute_target({volume}, {before:?}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    /// The child's side of [`mute_acts_on_the_shown_player`]: the notes said and the card's
+    /// volume (`None`: no card) after each step.
+    fn run_mute_script(script: &str) -> String {
+        let ctx = egui::Context::default();
+        let mut remote = Remote::default();
+        let mut said = Vec::new();
+        let mut volumes = Vec::new();
+        let mut run = |action: &str| {
+            match action {
+                "mute" => remote.command(&ctx, Cmd::ToggleMute),
+                "next" => remote.command(&ctx, Cmd::Next),
+                "stop" => remote.command(&ctx, Cmd::Stop),
+                "check" => remote.check_soon(),
+                "off" => said.extend(tick_for(&mut remote, &ctx, off(""), Duration::from_millis(100))),
+                "tick" => said.extend(tick_for(&mut remote, &ctx, halted(""), STEP)),
+                other => panic!("unknown action {other}"),
+            }
+            volumes.push(remote.shown().map(|(p, _)| p.volume));
+        };
+        script.split(", ").for_each(&mut run);
+        shown((said.into_iter().map(|(note, _)| note).collect::<Vec<_>>(), volumes))
+    }
+
+    /// (script, scene, notes, volume after each action, requests)
+    type MuteCase = (&'static str, Scene, Vec<String>, Vec<Option<Option<u8>>>, Log);
+
+    fn check_mute(test: &str, name: &str, cases: Vec<MuteCase>) {
+        let mut bad = Vec::new();
+        for (i, (script, scene, notes, volumes, expected_log)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("{name}_{i}"));
+            let actual = run_child(test, &dir, &server, &[("PLAYR_TEST_SCRIPT", script)]);
+            let wanted = shown((notes, volumes));
+            let log = server.log();
+            expect!(bad, actual == wanted, "{script} from {:?}: (notes, volumes) = {actual}, expected {wanted}", scene.volume);
+            expect!(bad, log == expected_log, "{script} from {:?}: requests {log:?}, expected {expected_log:?}", scene.volume);
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn mute_acts_on_the_shown_player() {
+        const TEST: &str = "here::mute_acts_on_the_shown_player";
+        if child_writes(|| run_mute_script(&std::env::var("PLAYR_TEST_SCRIPT").unwrap())) {
+            return;
+        }
+        let v = |volume: u8| Some(Some(volume));
+        let silent = Scene { volume: Some(0), ..PLAYING_HERE };
+        let fixed = Scene { volume: None, ..PLAYING_HERE };
+        let next = || post(&format!("/v1/me/player/next?{ON_DEVICE}"));
+        let read = || get(PLAYER);
+        check_mute(
+            TEST,
+            "remote_mute",
+            vec![
+                (
+                    "tick, mute, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![v(64), v(0), v(0), v(64), v(64)],
+                    vec![read(), put_volume(0), read(), put_volume(64), read()],
+                ),
+                ("tick, mute, tick", silent, vec![], vec![v(0), v(50), v(50)], vec![read(), put_volume(50), read()]),
+                ("tick, mute, tick", fixed, vec![], vec![Some(None); 3], vec![read()]),
+                ("tick, mute, tick", NOTHING, vec![], vec![None; 3], vec![read()]),
+                // A press while the one before is still on its way.
+                ("tick, mute, mute, tick", PLAYING_HERE, vec![], vec![v(64), v(0), v(0), v(0)], vec![read(), put_volume(0), read()]),
+                ("tick, next, mute, tick", PLAYING_HERE, vec![], vec![v(64); 4], vec![read(), next(), read()]),
+                // The volume before the mute outlives the Remote being off.
+                (
+                    "tick, mute, tick, off, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![v(64), v(0), v(0), None, v(0), v(64), v(64)],
+                    vec![read(), put_volume(0), read(), read(), put_volume(64), read()],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_failed_mute_is_told_and_a_failed_routine_check_is_not() {
+        const TEST: &str = "here::a_failed_mute_is_told_and_a_failed_routine_check_is_not";
+        if child_writes(|| run_mute_script(&std::env::var("PLAYR_TEST_SCRIPT").unwrap())) {
+            return;
+        }
+        let v = |volume: u8| Some(Some(volume));
+        let refused = Scene { set_volume: (403, PREMIUM_REFUSAL), ..PLAYING_HERE };
+        check_mute(
+            TEST,
+            "remote_mute_failed",
+            vec![
+                // Spotify is read again, so the card is back at the real volume.
+                (
+                    "tick, mute, tick, check, tick",
+                    refused,
+                    vec![format!("Spotify: {PREMIUM_NEEDED}")],
+                    vec![v(64), v(0), v(0), v(0), v(64)],
+                    vec![get(PLAYER), put_volume(0), get(PLAYER)],
+                ),
+                ("tick", READ_REFUSED, vec![], vec![None], vec![get(PLAYER)]),
+                // The check after a mute that got through: silent again.
+                (
+                    "tick, mute, tick, check, tick",
+                    Scene { reads_allowed: 2, ..PLAYING_HERE },
+                    vec![],
+                    vec![v(64), v(0), v(0), v(0), v(0)],
+                    vec![get(PLAYER), put_volume(0), get(PLAYER), get(PLAYER)],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn mute_does_nothing_while_the_app_is_being_stopped() {
+        const TEST: &str = "here::mute_does_nothing_while_the_app_is_being_stopped";
+        if child_writes(|| run_mute_script(&std::env::var("PLAYR_TEST_SCRIPT").unwrap())) {
+            return;
+        }
+        check_mute(
+            TEST,
+            "remote_mute_stopping",
+            vec![(
+                "tick, stop, mute, tick",
+                Scene { pause_delay_ms: 400, ..PLAYING_HERE },
+                vec![PAUSED.into()],
+                vec![Some(Some(64)); 4],
+                vec![get(PLAYER), put(PAUSE_HERE), get(PLAYER)],
+            )],
+        );
+    }
+
+    /// Clicks the card's button labelled `label`; returns what the card reported.
+    fn click_card(p: &Playback, label: &str) -> Vec<Cmd> {
+        fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find(s, label)),
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            }
+        }
+        let ctx = egui::Context::default();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0));
+        let mut cmds = Vec::new();
+        let mut at = None;
+        for step in 0..4 {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at.unwrap_or_default(),
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let events = match step {
+                1 => vec![egui::Event::PointerMoved(at.unwrap_or_default()), button(true)],
+                2 => vec![button(false)],
+                _ => vec![],
+            };
+            let input = egui::RawInput { screen_rect: Some(screen), time: Some(step as f64 * 0.1), events, ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| cmds.extend(playr::ui_spotify_now::card(ui, screen, p, 12.0)));
+            output.textures_delta.clear();
+            if step == 0 {
+                at = output.shapes.iter().find_map(|s| find(&s.shape, label));
+                assert!(at.is_some(), "the card has no button {label}");
+            }
+        }
+        cmds
+    }
+
+    #[test]
+    fn the_cards_mute_button_shows_the_volume_state_and_is_off_when_the_volume_cannot_be_set() {
+        let cases: [(Option<u8>, &str, &[Cmd]); 4] = [
+            (Some(64), "🔊", &[Cmd::ToggleMute]),
+            (Some(1), "🔊", &[Cmd::ToggleMute]),
+            (Some(0), "🔇", &[Cmd::ToggleMute]),
+            (None, "🔊", &[]),
+        ];
+        let mut bad = Vec::new();
+        for (volume, label, expected) in cases {
+            let actual = click_card(&Playback { volume, ..joga(HOST, true) }, label);
+            expect!(bad, actual == expected, "volume {volume:?}, button {label}: {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2053,6 +2344,7 @@ mod here {
             title: title.into(),
             by: by.into(),
             album: album.into(),
+            volume: None,
         };
         let cases: [(&str, serde_json::Value, Playback); 8] = [
             ("a song by two, playing", serde_json::from_str(&player_answer(HOST, true, PROGRESS)).unwrap(), joga(HOST, true)),
@@ -2548,7 +2840,7 @@ mod here {
             let ctx = egui::Context::default();
             let mut remote = Remote::default();
             tick_for(&mut remote, &ctx, halted(""), STEP);
-            for cmd in [Cmd::Previous, Cmd::PlayPause, Cmd::Next, Cmd::Seek(12.5), Cmd::Stop] {
+            for cmd in [Cmd::Previous, Cmd::PlayPause, Cmd::Next, Cmd::Seek(12.5), Cmd::Stop, Cmd::ToggleMute] {
                 remote.command(&ctx, cmd);
             }
             let said = tick_for(&mut remote, &ctx, halted(""), STEP);

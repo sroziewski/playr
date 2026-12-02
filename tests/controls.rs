@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Shape, epaint::ColorMode, pos2, vec2};
 use playr::controls::{
-    CHAIN_WINDOW, DEFAULT_STEP, Icon, LATER_BLUE, MARKS_WIDTH, SKIP_STEPS, SPEEDS, STAR_GOLD, Shortcut, mark_icons, toggle_icon, SkipChain, icon_button, no_skip_reason, offers_audio_only, paint_icon,
+    CHAIN_WINDOW, DEFAULT_STEP, Icon, LATER_BLUE, MARKS_WIDTH, RESUME_NOTE, RESUME_NOTE_FOR, note_shown, SKIP_STEPS, SPEEDS, STAR_GOLD, Shortcut, mark_icons, toggle_icon, SkipChain, icon_button, no_skip_reason, offers_audio_only, paint_icon,
     pasted_target, shortcut, skip_label, skip_target, speed_after, speed_label, step_after, step_label,
 };
 
@@ -27,6 +27,32 @@ fn the_default_step_is_30_s() {
 #[test]
 fn the_chain_window_is_1500_ms() {
     assert_eq!(CHAIN_WINDOW, Duration::from_millis(1500));
+}
+
+#[test]
+fn the_resume_note_goes_after_15_s_and_every_other_note_stays() {
+    assert_eq!((RESUME_NOTE, RESUME_NOTE_FOR), ("Continued from ", Duration::from_secs(15)));
+    let resume = "Continued from 3:07 (Home: from the start)";
+    let problem = "no sound: the audio format is not supported";
+    let cases = [
+        ("resume note, just up", resume, 0, true),
+        ("resume note, 1 ms before its end", resume, 14_999, true),
+        ("resume note, at its end", resume, 15_000, false),
+        ("resume note, much later", resume, 3_600_000, false),
+        ("problem, just up", problem, 0, true),
+        ("problem, at 15 s", problem, 15_000, true),
+        ("problem, much later", problem, 3_600_000, true),
+        ("the words later in another note", "Error: Continued from 3:07", 20_000, true),
+        ("an empty note", "", 20_000, true),
+    ];
+    let mut bad = Vec::new();
+    for (case, note, ms, expected) in cases {
+        let actual = note_shown(note, Duration::from_millis(ms));
+        if actual != expected {
+            bad.push(format!("{case}: note_shown({note:?}, {ms} ms) = {actual}, expected {expected}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 #[test]

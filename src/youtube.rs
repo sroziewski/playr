@@ -572,11 +572,21 @@ fn on_path(name: &str) -> Option<PathBuf> {
     })
 }
 
-/// Runs a command without a console window, giving up after `timeout` or when `abort` is set.
+/// What every yt-dlp run starts with: check certificates against the system's store rather
+/// than yt-dlp's bundled list, which lacks the authority a company proxy that inspects HTTPS
+/// signs with (seen as "CERTIFICATE_VERIFY_FAILED ... unable to get local issuer certificate").
+pub const YTDLP_BASE_ARGS: [&str; 2] = ["--compat-options", "no-certifi"];
+
+/// The full argument list yt-dlp is run with for `args`.
+pub fn ytdlp_command_args<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    YTDLP_BASE_ARGS.iter().copied().chain(args.iter().copied()).collect()
+}
+
+/// Runs yt-dlp without a console window, giving up after `timeout` or when `abort` is set.
 /// Returns its standard output, or its last error line when it fails.
 pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &AtomicBool) -> Result<String, String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(ytdlp_command_args(args)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

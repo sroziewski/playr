@@ -176,6 +176,14 @@ fn put_runtime_on_path(dir: &Path, name: &str) {
     std::fs::write(dir.join("bin").join(file), "").unwrap();
 }
 
+/// What every yt-dlp call starts with: certificates are checked against the system's store.
+const SYSTEM_CERTS: &str = "--compat-options no-certifi ";
+
+/// A call that asks yt-dlp for JSON.
+fn json_call() -> String {
+    format!("{SYSTEM_CERTS}-J ")
+}
+
 /// The fake's calls, one argument list per line, without the quotes a shell may have added.
 fn calls(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("calls.log"))
@@ -212,7 +220,7 @@ mod resolve_attempts {
     }
 
     fn plain(extra: &str) -> String {
-        format!("-J --no-playlist --no-warnings --no-progress --ignore-no-formats-error {extra}-- {URL}")
+        format!("{SYSTEM_CERTS}-J --no-playlist --no-warnings --no-progress --ignore-no-formats-error {extra}-- {URL}")
     }
 
     #[test]
@@ -526,9 +534,9 @@ fn a_managed_ytdlp_that_fails_is_updated_once_per_run_and_asked_again() {
     let calls_after_second = calls(managed.parent().unwrap());
 
     let refused = Err("[youtube] aB3_-x9Zq0Y: Video unavailable".to_string());
-    let json = format!("-J --no-playlist --no-warnings --no-progress --ignore-no-formats-error -- {URL}");
+    let json = format!("{SYSTEM_CERTS}-J --no-playlist --no-warnings --no-progress --ignore-no-formats-error -- {URL}");
     assert_eq!((first, second), (refused.clone(), refused));
-    assert_eq!(calls_after_first, vec![json.clone(), "-U".to_string(), json.clone()]);
+    assert_eq!(calls_after_first, vec![json.clone(), format!("{SYSTEM_CERTS}-U"), json.clone()]);
     assert_eq!(calls_after_second[3..], [json]);
     assert_eq!(
         first_progress.into_inner().unwrap(),
@@ -601,8 +609,8 @@ fn the_next_spotify_entry_plays_from_its_prefetched_lookup_without_asking_ytdlp_
     let calls = calls(&test_dir().join("fake"));
     let count = |needle: &str| calls.iter().filter(|c| c.contains(needle)).count();
     assert_eq!(count("ytsearch5:Artist Two Title Two"), 1, "{calls:#?}");
-    assert_eq!(calls.iter().filter(|c| c.starts_with("-J ") && c.contains("DDDDDDDDDD4")).count(), 1, "{calls:#?}");
-    assert_eq!(calls.iter().filter(|c| c.starts_with("-J ") && c.contains("AAAAAAAAAA1")).count(), 1, "{calls:#?}");
+    assert_eq!(calls.iter().filter(|c| c.starts_with(&json_call()) && c.contains("DDDDDDDDDD4")).count(), 1, "{calls:#?}");
+    assert_eq!(calls.iter().filter(|c| c.starts_with(&json_call()) && c.contains("AAAAAAAAAA1")).count(), 1, "{calls:#?}");
 }
 
 const TWO_TRACK_URIS: [&str; 2] = ["spotify:track:4uLU6hMCjMI75M1A2tKUQC", "spotify:track:0VjIjW4GlUZAMYd2vXMi3b"];
@@ -782,7 +790,7 @@ fn while_spotify_refuses_keys_a_signed_in_list_plays_from_youtube_without_trying
     let calls = calls(&fake);
     let searched = |query: &str| calls.iter().filter(|c| **c == search_call(query)).count();
     assert_eq!((searched("Artist One Title One"), searched("Artist Two Title Two")), (1, 1), "{calls:#?}");
-    let asked = |id: &str| calls.iter().filter(|c| c.starts_with("-J ") && c.contains(id)).count();
+    let asked = |id: &str| calls.iter().filter(|c| c.starts_with(&json_call()) && c.contains(id)).count();
     assert_eq!((asked("EEEEEEEEEE5"), asked("FFFFFFFFFF6")), (1, 1), "{calls:#?}");
 }
 
@@ -865,7 +873,7 @@ fn spotify_tracks_with_track_uris_play_from_youtube_and_prefetch_it_when_not_sig
     let calls = calls(&fake);
     let searched = |query: &str| calls.iter().filter(|c| **c == search_call(query)).count();
     assert_eq!((searched("Artist One Title One"), searched("Artist Two Title Two")), (1, 1), "{calls:#?}");
-    let asked = |id: &str| calls.iter().filter(|c| c.starts_with("-J ") && c.contains(id)).count();
+    let asked = |id: &str| calls.iter().filter(|c| c.starts_with(&json_call()) && c.contains(id)).count();
     assert_eq!((asked("EEEEEEEEEE5"), asked("FFFFFFFFFF6")), (1, 1), "{calls:#?}");
 }
 
@@ -925,12 +933,12 @@ fn a_spotify_list_plays_on_to_the_next_entry_and_skips_one_youtube_refuses_with_
     assert_eq!(searched.first(), Some(&"Artist One Title One"));
     assert_eq!(searched.last(), Some(&"Artist Three Title Three"));
     assert!(searched.contains(&"Artist Two Title Two"), "{searched:?}");
-    let asked = |id: &str| calls.iter().filter(|c| c.starts_with("-J ") && c.contains(id)).count();
+    let asked = |id: &str| calls.iter().filter(|c| c.starts_with(&json_call()) && c.contains(id)).count();
     assert_eq!((asked("AAAAAAAAAA1"), asked("CCCCCCCCCC3")), (1, 1));
 }
 
 fn search_call(query: &str) -> String {
-    format!("-J --flat-playlist --no-warnings --no-progress -- ytsearch5:{query}")
+    format!("{SYSTEM_CERTS}-J --flat-playlist --no-warnings --no-progress -- ytsearch5:{query}")
 }
 
 #[test]

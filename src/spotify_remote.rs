@@ -19,6 +19,17 @@ pub enum Cmd {
     Stop,
     /// To this many seconds into the song.
     Seek(f64),
+    /// Silences the app, or brings back the volume it had.
+    ToggleMute,
+}
+
+/// The volume unmuting sets when the one before the mute is not known.
+pub const UNMUTE_VOLUME: u8 = 50;
+
+/// The volume a press of mute sets on a player at `volume`, with `before` the one it had when
+/// it was last muted from here.
+pub fn mute_target(volume: u8, before: Option<u8>) -> u8 {
+    if volume > 0 { 0 } else { before.filter(|&v| v > 0).unwrap_or(UNMUTE_VOLUME) }
 }
 
 /// Whether playr itself started playing something new: its source changed to a non-empty
@@ -71,6 +82,9 @@ pub struct Remote {
     shown: Option<Playback>,
     read_at: Option<Instant>,
     check: Option<Receiver<Answer>>,
+    /// `check` carries out a button, so its failure is worth telling.
+    commanding: bool,
+    volume_before_mute: Option<u8>,
     stop: Option<Receiver<Result<Stopped, String>>>,
     /// playr's source and whether it played, at the last tick; `None` before the first.
     last: Option<(String, bool)>,
@@ -100,6 +114,7 @@ impl Remote {
     fn start_stop(&mut self, ctx: &egui::Context, job: impl FnOnce() -> Result<Stopped, String> + Send + 'static) {
         // A read already on its way could bring back a card for an app that is closing.
         self.check = None;
+        self.commanding = false;
         self.stop = Some(spawn(ctx, job));
     }
 
@@ -108,7 +123,7 @@ impl Remote {
     pub fn tick(&mut self, ctx: &egui::Context, playr_source: &str, playr_playing: bool, active: bool) -> Option<String> {
         let before = self.last.replace((playr_source.to_string(), playr_playing));
         if !active {
-            *self = Remote { last: self.last.take(), ..Remote::default() };
+            *self = Remote { last: self.last.take(), volume_before_mute: self.volume_before_mute, ..Remote::default() };
             return None;
         }
         let mut note = None;
@@ -137,9 +152,12 @@ impl Remote {
             && let Ok(answer) = rx.try_recv()
         {
             self.check = None;
+            let commanded = std::mem::take(&mut self.commanding);
             // A failed read leaves the card as it was; the next one may get through.
-            if let Ok(p) = answer {
-                self.shown = p;
+            match answer {
+                Ok(p) => self.shown = p,
+                Err(e) if commanded => note = note.or(Some(format!("Spotify: {e}"))),
+                Err(_) => {}
             }
             self.read_at = Some(Instant::now());
         }
@@ -170,6 +188,18 @@ impl Remote {
             self.start_stop(ctx, move || spotify_app::stop_app(&shown));
             return;
         }
+        let mut volume = 0;
+        if cmd == Cmd::ToggleMute {
+            // A second press before the first got through could overtake it on the network.
+            if self.commanding || self.stop.is_some() {
+                return;
+            }
+            let Some(now) = shown.volume else { return };
+            volume = mute_target(now, self.volume_before_mute);
+            if now > 0 {
+                self.volume_before_mute = Some(now);
+            }
+        }
         let playing = shown.playing;
         let device = shown.id;
         if let Some(p) = &mut self.shown {
@@ -184,6 +214,7 @@ impl Remote {
                     p.progress_ms = ((secs.max(0.0) * 1000.0) as u64).min(p.duration_ms);
                     self.read_at = Some(now);
                 }
+                Cmd::ToggleMute => p.volume = Some(volume),
                 _ => {}
             }
         }
@@ -194,11 +225,13 @@ impl Remote {
                 Cmd::Next => spotify_app::control_on(Control::Next, device),
                 Cmd::PlayPause => spotify_app::control_on(if playing { Control::Pause } else { Control::Resume }, device),
                 Cmd::Seek(secs) => spotify_app::seek((secs.max(0.0) * 1000.0) as u64, device),
+                Cmd::ToggleMute => spotify_app::set_volume(volume, device),
                 Cmd::Stop => Ok(()),
             }?;
             std::thread::sleep(Duration::from_millis(400));
             spotify_app::playback_here()
         };
+        self.commanding = true;
         self.check = Some(spawn(ctx, action));
     }
 }

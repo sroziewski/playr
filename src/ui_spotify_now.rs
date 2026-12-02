@@ -37,7 +37,7 @@ pub fn card(ui: &mut egui::Ui, rect: egui::Rect, p: &Playback, position: f64) ->
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let buttons = 4.0 * 36.0 + 3.0 * ui.spacing().item_spacing.x;
+            let buttons = 5.0 * 36.0 + 4.0 * ui.spacing().item_spacing.x;
             ui.add_space(((ui.available_width() - buttons) / 2.0).max(0.0));
             let big = |t: &str| egui::Button::new(RichText::new(t).size(18.0)).min_size(vec2(36.0, 30.0));
             if ui.add(big("⏮")).on_hover_text("Previous").clicked() {
@@ -52,6 +52,14 @@ pub fn card(ui: &mut egui::Ui, rect: egui::Rect, p: &Playback, position: f64) ->
             }
             if ui.add(big("⏹")).on_hover_text("Stop: pause the Spotify app, and close it if playr started it").clicked() {
                 cmd = Some(Cmd::Stop);
+            }
+            let muted = p.volume == Some(0);
+            let mute = ui
+                .add_enabled(p.volume.is_some(), big(if muted { "🔇" } else { "🔊" }))
+                .on_hover_text(if muted { "Unmute the Spotify app (M)" } else { "Mute the Spotify app (M)" })
+                .on_disabled_hover_text("Spotify does not let this player's volume be set");
+            if mute.clicked() {
+                cmd = Some(Cmd::ToggleMute);
             }
         });
     });

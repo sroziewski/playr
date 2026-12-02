@@ -12,6 +12,17 @@ pub const DEFAULT_STEP: usize = 2;
 /// Skips this close together add up (see [`SkipChain`]).
 pub const CHAIN_WINDOW: Duration = Duration::from_millis(1500);
 
+/// How a note about a resumed playback starts (see [`note_shown`]).
+pub const RESUME_NOTE: &str = "Continued from ";
+/// How long that note stays over the picture.
+pub const RESUME_NOTE_FOR: Duration = Duration::from_secs(15);
+
+/// Whether a note is still drawn after being up for `shown`: the resume note goes after
+/// [`RESUME_NOTE_FOR`], while notes about problems stay.
+pub fn note_shown(note: &str, shown: Duration) -> bool {
+    !note.starts_with(RESUME_NOTE) || shown < RESUME_NOTE_FOR
+}
+
 pub const SPEEDS: [f64; 11] = [0.25, 0.5, 0.75, 1.0, 1.05, 1.1, 1.15, 1.25, 1.5, 1.75, 2.0];
 
 pub fn speed_label(speed: f64) -> String {

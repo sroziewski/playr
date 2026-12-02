@@ -304,12 +304,15 @@ fn calls(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// What every yt-dlp call starts with: certificates are checked against the system's store.
+const SYSTEM_CERTS: &str = "--compat-options no-certifi ";
+
 fn playlist_call(url: &str) -> String {
-    format!("-J --flat-playlist --yes-playlist --playlist-end 200 --no-warnings --no-progress -- {url}")
+    format!("{SYSTEM_CERTS}-J --flat-playlist --yes-playlist --playlist-end 200 --no-warnings --no-progress -- {url}")
 }
 
 fn video_call(url: &str) -> String {
-    format!("-J --no-playlist --no-warnings --no-progress --ignore-no-formats-error -- {url}")
+    format!("{SYSTEM_CERTS}-J --no-playlist --no-warnings --no-progress --ignore-no-formats-error -- {url}")
 }
 
 fn flat_entry(n: usize) -> Value {

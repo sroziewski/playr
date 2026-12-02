@@ -155,11 +155,26 @@ pub struct PipeReader {
     pos: usize,
     abort: Arc<AtomicBool>,
     stall_timeout: Duration,
+    /// Why the download thread stopped, if it failed; the channel closing alone means the
+    /// download is complete.
+    failure: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
 }
 
 impl PipeReader {
     pub fn new(rx: Receiver<Vec<u8>>, abort: Arc<AtomicBool>, stall_timeout: Duration) -> Self {
-        Self { rx: Mutex::new(rx), chunk: Vec::new(), pos: 0, abort, stall_timeout }
+        Self::with_failure(rx, abort, stall_timeout, Arc::default())
+    }
+
+    /// A reader whose download thread records in `failure` why it stopped, if it failed, before
+    /// it closes the channel. The reader then reports that error instead of the end of the
+    /// stream, so that a broken download is not taken for the end of the media.
+    pub fn with_failure(
+        rx: Receiver<Vec<u8>>,
+        abort: Arc<AtomicBool>,
+        stall_timeout: Duration,
+        failure: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
+    ) -> Self {
+        Self { rx: Mutex::new(rx), chunk: Vec::new(), pos: 0, abort, stall_timeout, failure }
     }
 }
 
@@ -178,7 +193,12 @@ impl Read for PipeReader {
                         self.pos = 0;
                         break;
                     }
-                    Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                    Err(RecvTimeoutError::Disconnected) => {
+                        return match &*self.failure.lock().unwrap() {
+                            Some((kind, message)) => Err(io::Error::new(*kind, message.clone())),
+                            None => Ok(0),
+                        };
+                    }
                     Err(RecvTimeoutError::Timeout) if started.elapsed() >= self.stall_timeout => {
                         return Err(io::Error::new(io::ErrorKind::TimedOut, "stream stalled"));
                     }
@@ -210,6 +230,8 @@ pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(
     // 256 x 8 KiB bounds the read-ahead at 2 MiB; a full channel blocks the download thread,
     // which is what throttles a finite file to playback speed.
     let (tx, rx) = sync_channel::<Vec<u8>>(256);
+    let failure: Arc<Mutex<Option<(io::ErrorKind, String)>>> = Arc::default();
+    let thread_failure = failure.clone();
     let thread_abort = abort.clone();
     std::thread::Builder::new()
         .name("playr-net".into())
@@ -217,7 +239,14 @@ pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(
             let mut buf = vec![0u8; 8192];
             while !thread_abort.load(Ordering::Relaxed) {
                 match body.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => break,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        // Recorded before `tx` is dropped, so the reader sees it once the
+                        // channel reports the disconnect.
+                        *thread_failure.lock().unwrap() = Some((e.kind(), e.to_string()));
+                        break;
+                    }
                     Ok(n) => {
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
@@ -227,7 +256,7 @@ pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(
             }
         })
         .expect("spawn network thread");
-    PipeReader::new(rx, abort, stall_timeout)
+    PipeReader::with_failure(rx, abort, stall_timeout, failure)
 }
 
 /// Adapts any forward-only reader to symphonia's source trait.

@@ -10,13 +10,13 @@ use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::range_http::{Mode, RangeServer};
 use common::{finish, fixture_bytes};
 use playr::dash::{
-    ChunkedReader, DashDemuxer, DashFile, Fragment, HttpFetch, Layout, LayoutError, MergedDemuxer, RangeFetch, RangeSource,
-    SplicedSource, content_range_total, free_box_header, parse_layout,
+    ChunkedReader, DashDemuxer, DashFile, Fragment, HttpFetch, Layout, LayoutError, MergedDemuxer, RETRY_DELAY, RangeFetch,
+    RangeSource, SplicedSource, content_range_total, free_box_header, parse_layout,
 };
 use playr::demux::Demuxer;
 use playr::media::{AudioTrack, MediaInfo, Packet, VideoCodec, VideoTrack};
@@ -31,6 +31,8 @@ enum Answer {
     Short(usize),
     /// Sends this many bytes, then the connection breaks.
     Break(usize),
+    /// Sends this many bytes, then the body fails with this kind and "failed by test".
+    Fail(usize, ErrorKind),
     /// Reports this many `Interrupted` reads before sending everything.
     Interrupted(usize),
 }
@@ -38,6 +40,7 @@ enum Answer {
 struct MemFetch {
     data: Vec<u8>,
     opens: Mutex<Vec<(u64, u64)>>,
+    opened_at: Mutex<Vec<Instant>>,
     script: Mutex<VecDeque<Answer>>,
 }
 
@@ -47,11 +50,21 @@ impl MemFetch {
     }
 
     fn scripted(data: Vec<u8>, answers: &[Answer]) -> Arc<Self> {
-        Arc::new(Self { data, opens: Mutex::new(Vec::new()), script: Mutex::new(answers.iter().copied().collect()) })
+        Arc::new(Self {
+            data,
+            opens: Mutex::new(Vec::new()),
+            opened_at: Mutex::new(Vec::new()),
+            script: Mutex::new(answers.iter().copied().collect()),
+        })
     }
 
     fn opens(&self) -> Vec<(u64, u64)> {
         self.opens.lock().unwrap().clone()
+    }
+
+    /// The time between each request and the one before it.
+    fn pauses(&self) -> Vec<Duration> {
+        self.opened_at.lock().unwrap().windows(2).map(|w| w[1] - w[0]).collect()
     }
 }
 
@@ -59,7 +72,7 @@ struct Body {
     bytes: Vec<u8>,
     pos: usize,
     stop_at: usize,
-    breaks: bool,
+    breaks: Option<(ErrorKind, &'static str)>,
     interrupts: usize,
 }
 
@@ -70,7 +83,10 @@ impl Read for Body {
             return Err(io::Error::new(ErrorKind::Interrupted, "interrupted by test"));
         }
         if self.pos >= self.stop_at {
-            return if self.breaks { Err(io::Error::new(ErrorKind::ConnectionReset, "connection reset by test")) } else { Ok(0) };
+            return match self.breaks {
+                Some((kind, message)) => Err(io::Error::new(kind, message)),
+                None => Ok(0),
+            };
         }
         let n = buf.len().min(self.stop_at - self.pos);
         buf[..n].copy_from_slice(&self.bytes[self.pos..self.pos + n]);
@@ -86,18 +102,20 @@ impl RangeFetch for MemFetch {
 
     fn open(&self, from: u64, to: u64) -> Result<Box<dyn Read + Send>, String> {
         self.opens.lock().unwrap().push((from, to));
+        self.opened_at.lock().unwrap().push(Instant::now());
         let answer = self.script.lock().unwrap().pop_front().unwrap_or(Answer::Whole);
         let bytes = self.data[from as usize..to as usize].to_vec();
         let len = bytes.len();
-        let body = |stop_at: usize, breaks: bool, interrupts: usize| -> Box<dyn Read + Send> {
+        let body = |stop_at: usize, breaks: Option<(ErrorKind, &'static str)>, interrupts: usize| -> Box<dyn Read + Send> {
             Box::new(Body { bytes: bytes.clone(), pos: 0, stop_at: stop_at.min(len), breaks, interrupts })
         };
         match answer {
-            Answer::Whole => Ok(body(len, false, 0)),
+            Answer::Whole => Ok(body(len, None, 0)),
             Answer::Refuse => Err(format!("refused {from}-{to}")),
-            Answer::Short(n) => Ok(body(n, false, 0)),
-            Answer::Break(n) => Ok(body(n, true, 0)),
-            Answer::Interrupted(k) => Ok(body(len, false, k)),
+            Answer::Short(n) => Ok(body(n, None, 0)),
+            Answer::Break(n) => Ok(body(n, Some((ErrorKind::ConnectionReset, "connection reset by test")), 0)),
+            Answer::Fail(n, kind) => Ok(body(n, Some((kind, "failed by test")), 0)),
+            Answer::Interrupted(k) => Ok(body(len, None, k)),
         }
     }
 }
@@ -192,27 +210,55 @@ mod chunked_reader {
     }
 
     #[test]
-    fn broken_requests_are_retried_from_where_they_stopped_up_to_three_attempts() {
+    fn broken_requests_are_retried_from_where_they_stopped_up_to_five_attempts() {
         use Answer::*;
+        use ErrorKind::{ConnectionReset, Other, TimedOut, UnexpectedEof};
+        let first5 = vec![(0, 10); 5];
+        let then_rest = |mut opens: Vec<(u64, u64)>| {
+            opens.push((10, 20));
+            opens
+        };
         // (case, answers, requests, the error kind and message when it gives up)
         let cases: Vec<(&str, Vec<Answer>, Vec<(u64, u64)>, Option<(ErrorKind, &str)>)> = vec![
             ("refused once", vec![Refuse], vec![(0, 10), (0, 10), (10, 20)], None),
-            ("refused twice", vec![Refuse, Refuse], vec![(0, 10), (0, 10), (0, 10), (10, 20)], None),
-            ("refused three times", vec![Refuse, Refuse, Refuse], vec![(0, 10), (0, 10), (0, 10)], Some((ErrorKind::Other, "refused 0-10"))),
+            ("refused four times", vec![Refuse; 4], then_rest(first5.clone()), None),
+            ("refused five times", vec![Refuse; 5], first5.clone(), Some((Other, "refused 0-10"))),
             // A retry is a new request of a whole chunk from where the broken one stopped.
             ("cut short", vec![Short(4)], vec![(0, 10), (4, 14), (14, 20)], None),
             ("second chunk cut short", vec![Whole, Short(3)], vec![(0, 10), (10, 20), (13, 20)], None),
-            ("empty three times", vec![Short(0), Short(0), Short(0)], vec![(0, 10), (0, 10), (0, 10)], Some((ErrorKind::UnexpectedEof, "download broke off"))),
+            ("empty four times", vec![Short(0); 4], then_rest(first5.clone()), None),
+            // Not UnexpectedEof, which the demuxer takes for the end of the media.
+            ("empty five times", vec![Short(0); 5], first5.clone(), Some((ConnectionReset, "download broke off"))),
             ("connection broke", vec![Break(6)], vec![(0, 10), (6, 16), (16, 20)], None),
-            ("broke three times", vec![Break(0), Break(0), Break(0)], vec![(0, 10), (0, 10), (0, 10)], Some((ErrorKind::ConnectionReset, "connection reset by test"))),
-            ("interruptions do not count", vec![Interrupted(5)], vec![(0, 10), (10, 20)], None),
-            ("failures of different kinds add up", vec![Refuse, Short(0), Break(0)], vec![(0, 10), (0, 10), (0, 10)], Some((ErrorKind::ConnectionReset, "connection reset by test"))),
+            ("broke four times", vec![Break(0); 4], then_rest(first5.clone()), None),
+            ("broke five times", vec![Break(0); 5], first5.clone(), Some((ConnectionReset, "connection reset by test"))),
+            ("body ends unexpectedly five times", vec![Fail(0, UnexpectedEof); 5], first5.clone(), Some((ConnectionReset, "failed by test"))),
+            ("body times out five times", vec![Fail(0, TimedOut); 5], first5.clone(), Some((TimedOut, "failed by test"))),
+            ("five interruptions do not count", vec![Interrupted(5)], vec![(0, 10), (10, 20)], None),
+            (
+                "four failures of different kinds",
+                vec![Refuse, Short(0), Break(0), Fail(0, UnexpectedEof)],
+                then_rest(first5.clone()),
+                None,
+            ),
+            (
+                "failures of different kinds add up",
+                vec![Refuse, Fail(0, TimedOut), Break(0), Refuse, Short(0)],
+                first5.clone(),
+                Some((ConnectionReset, "download broke off")),
+            ),
+            (
+                "the count starts again at each read",
+                [vec![Refuse; 4], vec![Whole], vec![Refuse; 4]].concat(),
+                [first5.clone(), vec![(10, 20); 5]].concat(),
+                None,
+            ),
         ];
         let data = pattern(20);
         let mut bad = Vec::new();
         for (case, answers, expected_opens, failure) in cases {
             let fetch = MemFetch::scripted(data.clone(), &answers);
-            let mut reader = ChunkedReader::new(fetch.clone(), 0, 10, no_abort());
+            let mut reader = ChunkedReader::new(fetch.clone(), 0, 10, no_abort()).with_retry_delay(Duration::from_millis(1));
             let (bytes, end) = read_all(&mut reader, 64);
             expect!(bad, fetch.opens() == expected_opens, "{case}: requests {:?}, expected {expected_opens:?}", fetch.opens());
             match (failure, end) {
@@ -242,6 +288,79 @@ mod chunked_reader {
         assert_eq!((err.kind(), err.to_string()), (ErrorKind::ConnectionAborted, "download cancelled".to_string()));
         assert_eq!(fetch.opens(), vec![(0, 10)]);
     }
+
+    #[test]
+    fn the_first_retry_waits_a_quarter_of_a_second_by_default() {
+        let fetch = MemFetch::scripted(pattern(20), &[Answer::Refuse]);
+        let mut reader = ChunkedReader::new(fetch.clone(), 0, 10, no_abort());
+
+        let n = reader.read(&mut [0u8; 64]).expect("the retry succeeds");
+
+        let pauses = fetch.pauses();
+        assert_eq!(RETRY_DELAY, Duration::from_millis(250));
+        assert_eq!((n, fetch.opens()), (10, vec![(0, 10), (0, 10)]));
+        assert_eq!(pauses.len(), 1);
+        assert!(pauses[0] >= RETRY_DELAY && pauses[0] < Duration::from_millis(375), "paused {pauses:?}");
+    }
+
+    #[test]
+    fn each_retry_waits_twice_as_long_as_the_one_before() {
+        let base = Duration::from_millis(100);
+        let answers = [Answer::Refuse, Answer::Short(0), Answer::Break(0), Answer::Fail(0, ErrorKind::TimedOut)];
+        let fetch = MemFetch::scripted(pattern(20), &answers);
+        let mut reader = ChunkedReader::new(fetch.clone(), 0, 10, no_abort()).with_retry_delay(base);
+
+        let n = reader.read(&mut [0u8; 64]).expect("the fifth attempt succeeds");
+
+        let pauses = fetch.pauses();
+        assert_eq!(n, 10);
+        assert_eq!(pauses.len(), 4, "{pauses:?}");
+        // At least the pause, and less than one and a half of it: a fixed pause or one that
+        // grows three times fails one of the bounds.
+        for (i, (pause, factor)) in pauses.iter().zip([1u32, 2, 4, 8]).enumerate() {
+            let expected = base * factor;
+            assert!(*pause >= expected && *pause < expected * 3 / 2, "pause {i}: {pause:?}, expected {expected:?}; all {pauses:?}");
+        }
+    }
+
+    #[test]
+    fn giving_up_does_not_wait_after_the_last_attempt() {
+        let base = Duration::from_millis(100);
+        let fetch = MemFetch::scripted(pattern(20), &[Answer::Refuse; 5]);
+        let mut reader = ChunkedReader::new(fetch.clone(), 0, 10, no_abort()).with_retry_delay(base);
+
+        let started = Instant::now();
+        let err = reader.read(&mut [0u8; 64]).expect_err("five refusals");
+        let took = started.elapsed();
+
+        // 100 + 200 + 400 + 800 ms between the five requests; a pause of 1.6 s after the fifth
+        // would be wasted.
+        assert_eq!((err.kind(), err.to_string()), (ErrorKind::Other, "refused 0-10".to_string()));
+        assert!(took >= base * 15 && took < base * 15 + Duration::from_millis(600), "took {took:?}");
+    }
+
+    #[test]
+    fn abort_during_a_pause_stops_promptly_with_connection_aborted() {
+        let fetch = MemFetch::scripted(pattern(20), &[Answer::Refuse]);
+        let abort = no_abort();
+        let mut reader = ChunkedReader::new(fetch.clone(), 0, 10, abort.clone()).with_retry_delay(Duration::from_secs(30));
+        let setter = {
+            let abort = abort.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                abort.store(true, Ordering::Relaxed);
+            })
+        };
+
+        let started = Instant::now();
+        let err = reader.read(&mut [0u8; 64]).expect_err("aborted while waiting");
+        let took = started.elapsed();
+        setter.join().unwrap();
+
+        assert_eq!((err.kind(), err.to_string()), (ErrorKind::ConnectionAborted, "download cancelled".to_string()));
+        assert!(took >= Duration::from_millis(200) && took < Duration::from_secs(2), "took {took:?}");
+        assert_eq!(fetch.opens(), vec![(0, 10)], "no retry after the abort");
+    }
 }
 
 mod range_source {
@@ -261,6 +380,25 @@ mod range_source {
         assert_eq!(fetch.opens(), vec![(0, 100_000), (100_000, 200_000), (200_000, 250_000)]);
         assert!(source.is_seekable());
         assert_eq!(source.byte_len(), Some(250_000));
+    }
+
+    /// A broken download used to end the stream like the end of the file, which the demuxer
+    /// reported as an unsupported format or took for the end of the video.
+    #[test]
+    fn a_download_that_keeps_failing_is_an_error_after_the_bytes_before_it_not_the_end() {
+        let data = pattern(300);
+        let answers = [vec![Answer::Whole], vec![Answer::Refuse; 5]].concat();
+        let fetch = MemFetch::scripted(data.clone(), &answers);
+        let mut source = RangeSource::with_chunk_size(fetch.clone(), no_abort(), 100);
+
+        let (bytes, end) = read_all(&mut source, 4096);
+        let again = source.read(&mut [0u8; 16]);
+
+        let expected = (ErrorKind::Other, "refused 100-200".to_string());
+        assert!(bytes == data[..100], "read {} bytes before the failure, expected the first 100", bytes.len());
+        assert_eq!(end.map_err(|e| (e.kind(), e.to_string())), Err(expected.clone()));
+        assert_eq!(again.map_err(|e| (e.kind(), e.to_string())), Err(expected));
+        assert_eq!(fetch.opens(), [vec![(0, 100)], vec![(100, 200); 5]].concat());
     }
 
     #[test]

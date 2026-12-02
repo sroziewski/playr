@@ -25,7 +25,9 @@ quick-xml = "0.41.0"
 raw-window-handle = "0.6"
 serde_json = "1.0.154"
 sha2 = "0.11.1"
-ureq = { version = "3.5.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+# The system's certificate store, not a bundled list: a company proxy that inspects HTTPS signs
+# with its own authority, which the system (and so every browser) trusts and a bundled list does not.
+ureq = { version = "3.5.1", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 # Resume points, in a pure-Rust embedded key–value store (no C libs).
 redb = "5.0.0"
 # Thumbnails in the YouTube browser.

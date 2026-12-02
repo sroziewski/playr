@@ -611,7 +611,8 @@ fn calls() -> Vec<String> {
 }
 
 fn page_call(url: &str) -> String {
-    format!("-J --no-playlist --no-warnings --no-progress -- {url}")
+    // Every yt-dlp call first switches to the system's certificate store.
+    format!("--compat-options no-certifi -J --no-playlist --no-warnings --no-progress -- {url}")
 }
 
 /// Serves an HTML page for any path, as a video site does.
