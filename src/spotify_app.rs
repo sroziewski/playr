@@ -353,10 +353,95 @@ fn find_device(answer: &str, names: &[String]) -> Option<String> {
     names.iter().find_map(|n| pick_device(answer, n))
 }
 
+/// What a Spotify player plays, from `GET /v1/me/player`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Playback {
+    /// The player's id: commands name it, so they never reach another player that became
+    /// active meanwhile.
+    pub id: String,
+    /// The player's name (the Spotify app names it after the computer).
+    pub device: String,
+    pub playing: bool,
+    pub progress_ms: u64,
+    pub duration_ms: u64,
+    pub title: String,
+    /// The artists of a song, the show of an episode.
+    pub by: String,
+    pub album: String,
+}
+
+/// Reads `GET /v1/me/player`; `None` when nothing is loaded (an ad, or an empty answer).
+pub fn parse_playback(answer: &str) -> Option<Playback> {
+    let v: Value = serde_json::from_str(answer).ok()?;
+    let item = v.get("item").filter(|i| i.is_object())?;
+    let title = item.get("name").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_string();
+    let by = item
+        .get("artists")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|x| x.get("name").and_then(Value::as_str)).collect::<Vec<_>>().join(", "))
+        .filter(|s| !s.is_empty())
+        .or_else(|| item.pointer("/show/name").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default();
+    let album = item.pointer("/album/name").and_then(Value::as_str).unwrap_or_default().to_string();
+    let duration_ms = item.get("duration_ms").and_then(Value::as_u64).unwrap_or(0);
+    Some(Playback {
+        id: v.pointer("/device/id").and_then(Value::as_str).unwrap_or_default().to_string(),
+        device: v.pointer("/device/name").and_then(Value::as_str).unwrap_or_default().to_string(),
+        playing: v.get("is_playing").and_then(Value::as_bool).unwrap_or(false),
+        progress_ms: v.get("progress_ms").and_then(Value::as_u64).unwrap_or(0).min(duration_ms),
+        duration_ms,
+        title,
+        by,
+        album,
+    })
+}
+
+/// What `GET /v1/me/player` says plays on this computer's Spotify app: the player must be a
+/// computer named like this one (a phone or speaker that shares the name is not it).
+pub fn parse_playback_here(answer: &str, names: &[String]) -> Option<Playback> {
+    let v: Value = serde_json::from_str(answer).ok()?;
+    let computer = v.pointer("/device/type").and_then(Value::as_str).is_some_and(|t| t.eq_ignore_ascii_case("computer"));
+    parse_playback(answer).filter(|p| computer && is_this_computer(&p.device, names))
+}
+
+/// Whether a player named `device` is the Spotify app on this computer (one of `names`).
+pub fn is_this_computer(device: &str, names: &[String]) -> bool {
+    names.iter().any(|n| !n.trim().is_empty() && n.trim().eq_ignore_ascii_case(device.trim()))
+}
+
+/// How a stop went: the app was paused, or (having been started by playr) closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    Paused,
+    Closed,
+    /// Nothing played on this computer.
+    NotPlaying,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Network and state.
 
 static STATE: Mutex<Option<Link>> = Mutex::new(None);
+/// The Spotify app as playr started it, so that a stop closes only that one.
+static STARTED: Mutex<Started> = Mutex::new(Started::Nothing);
+
+pub enum Started {
+    Nothing,
+    /// A stand-in program from [`APP_ENV`] (tests).
+    Program(std::process::Child),
+    /// The real app, started while no Spotify ran.
+    App,
+}
+
+/// Whether the Spotify app (or its stand-in) running now is one playr started and still runs:
+/// once it ended (quit from the tray, crashed), a Spotify opened later is the user's.
+pub fn started_by_playr() -> bool {
+    let mut started = STARTED.lock().unwrap();
+    if !app::alive(&mut started) {
+        *started = Started::Nothing;
+    }
+    !matches!(*started, Started::Nothing)
+}
 static TOKEN: Mutex<Option<Token>> = Mutex::new(None);
 static WAITING: AtomicBool = AtomicBool::new(false);
 static CANCELLED: AtomicBool = AtomicBool::new(false);
@@ -607,7 +692,10 @@ fn device(abort: &AtomicBool) -> Result<String, String> {
     if let Some(id) = find_device(&devices()?, &names) {
         return Ok(id);
     }
-    app::start()?;
+    match app::start()? {
+        Started::Nothing => {}
+        started => *STARTED.lock().unwrap() = started,
+    }
     let until = Instant::now() + APP_START_WAIT;
     while Instant::now() < until {
         if abort.load(Ordering::Relaxed) {
@@ -648,41 +736,73 @@ pub fn play(url: &str, abort: &AtomicBool) -> Result<(), String> {
 }
 
 pub fn control(c: Control) -> Result<(), String> {
+    control_on(c, None)
+}
+
+/// `?device_id=…` for a command meant for one player only.
+fn on_device(path: &str, device: Option<&str>) -> String {
+    match device.filter(|d| !d.is_empty()) {
+        Some(d) => format!("{path}{}device_id={}", if path.contains('?') { '&' } else { '?' }, form_escape(d)),
+        None => path.to_string(),
+    }
+}
+
+/// [`control`] for the player `device` (by id), or for whichever is active with `None`.
+pub fn control_on(c: Control, device: Option<&str>) -> Result<(), String> {
     let (method, path) = match c {
         Control::Previous => ("POST", "/v1/me/player/previous"),
         Control::Next => ("POST", "/v1/me/player/next"),
         Control::Pause => ("PUT", "/v1/me/player/pause"),
         Control::Resume => ("PUT", "/v1/me/player/play"),
     };
-    let (status, answer) = api_authed(method, path, None)?;
+    let (status, answer) = api_authed(method, &on_device(path, device), None)?;
     if (200..300).contains(&status) { Ok(()) } else { Err(api_error(status, &answer)) }
 }
 
-/// What the Spotify app plays now: (title — artists, playing), from
-/// `GET /v1/me/player/currently-playing`; `None` when nothing is.
-pub fn parse_now_playing(answer: &str) -> Option<(String, bool)> {
-    let v: Value = serde_json::from_str(answer).ok()?;
-    let item = v.get("item")?;
-    let title = item.get("name").and_then(Value::as_str)?.to_string();
-    let by = item
-        .get("artists")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.get("name").and_then(Value::as_str)).collect::<Vec<_>>().join(", "))
-        .filter(|s| !s.is_empty())
-        .or_else(|| item.pointer("/show/name").and_then(Value::as_str).map(str::to_string));
-    let label = match by {
-        Some(by) => format!("{title} — {by}"),
-        None => title,
-    };
-    Some((label, v.get("is_playing").and_then(Value::as_bool).unwrap_or(false)))
-}
-
-pub fn now_playing() -> Result<Option<(String, bool)>, String> {
-    let (status, answer) = api_authed("GET", "/v1/me/player/currently-playing", None)?;
+/// What plays on the Spotify app on this computer; `None` for nothing, or for another player.
+pub fn playback_here() -> Result<Option<Playback>, String> {
+    let (status, answer) = api_authed("GET", "/v1/me/player", None)?;
     match status {
         204 => Ok(None),
-        200 => Ok(parse_now_playing(&answer)),
+        200 => Ok(parse_playback_here(&answer, &host_names())),
         _ => Err(api_error(status, &answer)),
+    }
+}
+
+pub fn seek(position_ms: u64, device: Option<&str>) -> Result<(), String> {
+    let (status, answer) = api_authed("PUT", &on_device(&format!("/v1/me/player/seek?position_ms={position_ms}"), device), None)?;
+    if (200..300).contains(&status) { Ok(()) } else { Err(api_error(status, &answer)) }
+}
+
+/// Stops the Spotify app showing `p`: pauses it (unless it is paused already) and, when playr
+/// started it and it still runs, closes it too. A failed close leaves it known as playr's.
+pub fn stop_app(p: &Playback) -> Result<Stopped, String> {
+    let paused = if p.playing { control_on(Control::Pause, Some(&p.id)) } else { Ok(()) };
+    let mut started = {
+        let mut held = STARTED.lock().unwrap();
+        if !app::alive(&mut held) {
+            *held = Started::Nothing;
+        }
+        std::mem::replace(&mut *held, Started::Nothing)
+    };
+    if matches!(started, Started::Nothing) {
+        return paused.map(|()| Stopped::Paused);
+    }
+    match app::close(&mut started) {
+        Ok(()) => Ok(Stopped::Closed),
+        Err(e) => {
+            *STARTED.lock().unwrap() = started;
+            Err(e)
+        }
+    }
+}
+
+/// [`stop_app`] when the Spotify app on this computer is playing; for when playr starts
+/// playing something itself.
+pub fn stop_if_playing_here() -> Result<Stopped, String> {
+    match playback_here()? {
+        Some(p) if p.playing => stop_app(&p),
+        _ => Ok(Stopped::NotPlaying),
     }
 }
 
@@ -695,7 +815,7 @@ mod app {
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE, ShowWindow};
 
-    use super::APP_ENV;
+    use super::{APP_ENV, Started};
 
     /// How long after starting the app its window is looked for (and hidden again: it may show
     /// itself once more after its splash).
@@ -713,12 +833,12 @@ mod app {
         list
     }
 
-    pub fn start() -> Result<(), String> {
+    pub fn start() -> Result<Started, String> {
         match std::env::var(APP_ENV).ok().filter(|s| !s.is_empty()) {
             Some(p) if p == "none" => return Err("the Spotify app is not running".into()),
             Some(p) => {
-                Command::new(p).spawn().map_err(|e| format!("cannot start the Spotify app ({e})"))?;
-                return Ok(());
+                let child = Command::new(p).spawn().map_err(|e| format!("cannot start the Spotify app ({e})"))?;
+                return Ok(Started::Program(child));
             }
             None => {}
         }
@@ -727,26 +847,39 @@ mod app {
         // handed to it: its windows are the user's and stay as they are.
         let before = spotify_windows(false);
         Command::new(exe).arg("--minimized").spawn().map_err(|e| format!("cannot start the Spotify app ({e})"))?;
-        if before.is_empty() {
-            std::thread::spawn(|| {
-                let until = Instant::now() + HIDE_FOR;
-                while Instant::now() < until {
-                    for hwnd in spotify_windows(true) {
-                        unsafe { ShowWindow(hwnd as HWND, SW_HIDE) };
-                    }
-                    std::thread::sleep(Duration::from_millis(250));
-                }
-            });
+        if !before.is_empty() {
+            return Ok(Started::Nothing);
         }
-        Ok(())
+        APP_PIDS.lock().unwrap().clear();
+        std::thread::spawn(|| {
+            let until = Instant::now() + HIDE_FOR;
+            while Instant::now() < until {
+                remember_pids();
+                for hwnd in spotify_windows(true) {
+                    unsafe { ShowWindow(hwnd as HWND, SW_HIDE) };
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+        Ok(Started::App)
     }
 
-    fn is_spotify(hwnd: HWND) -> bool {
-        let mut pid = 0u32;
-        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
-        if pid == 0 {
-            return false;
+    /// The processes of the Spotify app playr started (the Store version starts through an
+    /// alias that exits at once, so they are found by their windows).
+    static APP_PIDS: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+    fn remember_pids() {
+        let mut pids = APP_PIDS.lock().unwrap();
+        for hwnd in spotify_windows(false) {
+            if let Some(pid) = spotify_pid(hwnd as HWND)
+                && !pids.contains(&pid)
+            {
+                pids.push(pid);
+            }
         }
+    }
+
+    fn pid_is_spotify(pid: u32) -> bool {
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if process.is_null() {
             return false;
@@ -756,6 +889,54 @@ mod app {
         let ok = unsafe { QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) } != 0;
         unsafe { CloseHandle(process) };
         ok && String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase().ends_with("\\spotify.exe")
+    }
+
+    /// Whether what [`start`] started still runs.
+    pub fn alive(started: &mut Started) -> bool {
+        match started {
+            Started::Nothing => false,
+            Started::Program(child) => matches!(child.try_wait(), Ok(None)),
+            // Only the ids recorded while playr's start was being hidden: a Spotify opened
+            // later is the user's, never adopted here.
+            Started::App => APP_PIDS.lock().unwrap().iter().any(|&p| pid_is_spotify(p)),
+        }
+    }
+
+    /// Ends what [`start`] started: the stand-in program, or the Spotify processes playr
+    /// started (by their ids, so a Spotify the user opened is never hit).
+    pub fn close(started: &mut Started) -> Result<(), String> {
+        use std::os::windows::process::CommandExt;
+        const NO_WINDOW: u32 = 0x0800_0000;
+        match started {
+            Started::Nothing => Ok(()),
+            Started::Program(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Ok(())
+            }
+            Started::App => {
+                let pids: Vec<u32> = APP_PIDS.lock().unwrap().iter().copied().filter(|&p| pid_is_spotify(p)).collect();
+                if pids.is_empty() {
+                    return Ok(());
+                }
+                let mut args = vec!["/F".to_string(), "/T".to_string()];
+                for p in &pids {
+                    args.extend(["/PID".to_string(), p.to_string()]);
+                }
+                let out = Command::new("taskkill").args(&args).creation_flags(NO_WINDOW).output().map_err(|e| format!("cannot close the Spotify app ({e})"))?;
+                if out.status.success() { Ok(()) } else { Err("cannot close the Spotify app".into()) }
+            }
+        }
+    }
+
+    fn spotify_pid(hwnd: HWND) -> Option<u32> {
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        (pid != 0 && pid_is_spotify(pid)).then_some(pid)
+    }
+
+    fn is_spotify(hwnd: HWND) -> bool {
+        spotify_pid(hwnd).is_some()
     }
 
     struct Found {
@@ -785,16 +966,77 @@ mod app {
 mod app {
     use std::process::Command;
 
-    use super::APP_ENV;
+    use super::{APP_ENV, Started};
 
-    pub fn start() -> Result<(), String> {
+    pub fn start() -> Result<Started, String> {
         let program = std::env::var(APP_ENV).ok().filter(|s| !s.is_empty());
+        let failed = |e: std::io::Error| format!("cannot start the Spotify app ({e})");
+        let ran_before = app_runs();
         let started = match program.as_deref() {
             Some("none") => return Err("the Spotify app is not running".into()),
-            Some(p) => Command::new(p).spawn(),
+            Some(p) => return Command::new(p).spawn().map(Started::Program).map_err(failed),
             None if cfg!(target_os = "macos") => Command::new("open").args(["-g", "-a", "Spotify"]).spawn(),
             None => Command::new("spotify").spawn(),
         };
-        started.map(|_| ()).map_err(|e| format!("cannot start the Spotify app ({e})"))
+        started.map_err(failed)?;
+        // A Spotify that ran already only got the start handed to it: it stays the user's.
+        if ran_before {
+            return Ok(Started::Nothing);
+        }
+        *APP_PID.lock().unwrap() = None;
+        std::thread::spawn(|| {
+            for _ in 0..40 {
+                if let Some(pid) = spotify_pid() {
+                    *APP_PID.lock().unwrap() = Some(pid);
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        });
+        Ok(Started::App)
+    }
+
+    /// The process of the Spotify app playr started, found right after the start.
+    static APP_PID: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+
+    fn spotify_pid() -> Option<u32> {
+        let out = Command::new("pgrep").args(["-x", name()]).output().ok()?;
+        String::from_utf8_lossy(&out.stdout).lines().next()?.trim().parse().ok()
+    }
+
+    fn pid_alive(pid: u32) -> bool {
+        Command::new("kill").args(["-0", &pid.to_string()]).output().is_ok_and(|o| o.status.success())
+    }
+
+    fn name() -> &'static str {
+        if cfg!(target_os = "macos") { "Spotify" } else { "spotify" }
+    }
+
+    fn app_runs() -> bool {
+        Command::new("pgrep").args(["-x", name()]).output().is_ok_and(|o| o.status.success())
+    }
+
+    pub fn alive(started: &mut Started) -> bool {
+        match started {
+            Started::Nothing => false,
+            Started::Program(child) => matches!(child.try_wait(), Ok(None)),
+            Started::App => APP_PID.lock().unwrap().is_some_and(pid_alive),
+        }
+    }
+
+    pub fn close(started: &mut Started) -> Result<(), String> {
+        match started {
+            Started::Nothing => Ok(()),
+            Started::Program(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Ok(())
+            }
+            Started::App => {
+                let Some(pid) = *APP_PID.lock().unwrap() else { return Ok(()) };
+                let status = Command::new("kill").arg(pid.to_string()).status().map_err(|e| format!("cannot close the Spotify app ({e})"))?;
+                if status.success() { Ok(()) } else { Err("cannot close the Spotify app".into()) }
+            }
+        }
     }
 }

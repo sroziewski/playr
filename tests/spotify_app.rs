@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use common::finish;
 use playr::spotify_app::{
     self, Config, Control, Link, PREMIUM_NEEDED, Token, api_error, authorize_url, base64url, challenge, form_escape, parse_callback,
-    parse_config, parse_now_playing, parse_saved_token, parse_token, pick_device, play_body, redirect_port,
+    parse_config, parse_saved_token, parse_token, pick_device, play_body, redirect_port,
 };
 use serde_json::json;
 
@@ -48,7 +48,6 @@ const ALBUM_BODY: &str = r#"{"context_uri":"spotify:album:1A2GTWGtFfWp7KSQTwWOyo
 const DEVICES: &str = "/v1/me/player/devices";
 const PLAY: &str = "/v1/me/player/play";
 const TOKEN: &str = "/api/token";
-const NOW: &str = "/v1/me/player/currently-playing";
 /// The app's player id: has a `+`, so an id put into the query unescaped is caught.
 const APP_ID: &str = "0d1841b0+976b";
 const PLAY_ON_APP: &str = "/v1/me/player/play?device_id=0d1841b0%2B976b";
@@ -839,43 +838,6 @@ mod wording {
     fn premium_needed_says_what_is_missing() {
         assert_eq!(PREMIUM_NEEDED, "Spotify Premium is needed to play in the Spotify app from playr");
     }
-
-    #[test]
-    fn now_playing_is_the_title_with_its_artists_or_show_and_whether_it_plays() {
-        let artist = |n: &str| json!({ "name": n, "id": "x" });
-        type Shown<'a> = Option<(&'a str, bool)>;
-        let cases: [(&str, serde_json::Value, Shown); 9] = [
-            (
-                "a song by two",
-                json!({ "is_playing": true, "item": { "name": "Jóga", "artists": [artist("Björk"), artist("Guest Two")] } }),
-                Some(("Jóga — Björk, Guest Two", true)),
-            ),
-            ("a paused episode", json!({ "is_playing": false, "item": { "name": "Ep 7", "show": { "name": "The Show" } } }), Some(("Ep 7 — The Show", false))),
-            ("no artists, a show", json!({ "is_playing": true, "item": { "name": "Ep 8", "artists": [], "show": { "name": "Show B" } } }), Some(("Ep 8 — Show B", true))),
-            (
-                "an artist without a name is left out",
-                json!({ "is_playing": true, "item": { "name": "Song C", "artists": [{ "id": "y" }, artist("Third")] } }),
-                Some(("Song C — Third", true)),
-            ),
-            ("neither artists nor show", json!({ "is_playing": true, "item": { "name": "Lone" } }), Some(("Lone", true))),
-            ("playing not stated", json!({ "item": { "name": "Song D", "artists": [artist("Fourth")] } }), Some(("Song D — Fourth", false))),
-            ("no item (an advert)", json!({ "is_playing": true, "item": null, "currently_playing_type": "ad" }), None),
-            ("an item without a name", json!({ "is_playing": true, "item": { "artists": [artist("Fifth")] } }), None),
-            ("nothing", json!({}), None),
-        ];
-        let mut bad = Vec::new();
-        for (case, answer, expected) in cases {
-            let actual = parse_now_playing(&answer.to_string());
-            let expected = expected.map(|(t, p)| (t.to_string(), p));
-            expect!(bad, actual == expected, "{case}: parse_now_playing({answer}) = {actual:?}, expected {expected:?}");
-        }
-        finish(bad);
-    }
-
-    #[test]
-    fn now_playing_of_text_that_is_not_json_is_none() {
-        assert_eq!((parse_now_playing(""), parse_now_playing("<html>")), (None, None));
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1036,86 +998,6 @@ mod outcome {
         let unticked: Fields = (None, false, None, Some(false));
         assert_eq!(said, shown((vec![starting(), unticked], false)), "(outcomes, native)");
         assert_eq!(log, [get(DEVICES)], "the dropped job still asked the app to play");
-    }
-
-    const PAUSE: &str = "/v1/me/player/pause";
-
-    fn played_in_app() -> Fields {
-        (None, true, Some("Playing in the Spotify app".into()), None)
-    }
-
-    fn paused() -> Fields {
-        (None, false, Some(playr::ui_spotify::PAUSED.into()), None)
-    }
-
-    /// A Web API on which the pick plays in the app and a pause is taken.
-    fn willing_api() -> Server {
-        Server::start(|req, _| match req.route() {
-            DEVICES => (200, crowded_devices()),
-            _ => (204, String::new()),
-        })
-    }
-
-    /// Picks with `before` playing here, polls with `before` until the app plays, then polls
-    /// once with each of `then`; returns every outcome that says anything, after giving a
-    /// pause request time to reach the API.
-    fn pick_then(before: &str, then: &[&str]) -> String {
-        let mut browser = browser_with_pick(before);
-        let started = Instant::now();
-        let mut said = Vec::new();
-        while started.elapsed() < Duration::from_secs(5) {
-            let o = fields(browser.poll_native(before));
-            if o != (None, false, None, None) {
-                let done = o.1;
-                said.push(o);
-                if done {
-                    break;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        for playing in then {
-            let o = fields(browser.poll_native(playing));
-            if o != (None, false, None, None) {
-                said.push(o);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(700));
-        shown(said)
-    }
-
-    #[test]
-    fn playing_something_else_here_after_the_app_took_over_pauses_the_app() {
-        const TEST: &str = "outcome::playing_something_else_here_after_the_app_took_over_pauses_the_app";
-        let cases: [(&str, &str, &[&str], bool); 5] = [
-            ("another link while playr's stop has not landed yet", "a", &["a", "b", "b"], true),
-            ("playr stops, then the user plays a link", "a", &["", "", "b"], true),
-            ("playr stops, then the user plays the same thing again", "a", &["", "a"], true),
-            ("playr only stops", "a", &["", "", ""], false),
-            ("nothing played before, then a link", "", &["", "b"], true),
-        ];
-        if is_child() {
-            let case = std::env::var("PLAYR_TEST_CASE").expect("case");
-            let (_, before, then, _) = cases.iter().find(|c| c.0 == case).expect("known case");
-            child_writes(|| pick_then(before, then));
-            return;
-        }
-        let mut bad = Vec::new();
-        for (i, (case, _, _, pauses)) in cases.iter().enumerate() {
-            let server = willing_api();
-            let dir = signed_in_dir(&format!("job_pause_{i}"));
-            let said = run_child(TEST, &dir, &server, &[("PLAYR_TEST_CASE", case)]);
-            let mut expected_said = vec![starting(), played_in_app()];
-            let mut expected_log = vec![get(DEVICES), put(PLAY_ON_APP)];
-            if *pauses {
-                expected_said.push(paused());
-                expected_log.push(put(PAUSE));
-            }
-            expect!(bad, said == shown(&expected_said), "{case}: said {said}, expected {}", shown(&expected_said));
-            let log = server.log();
-            expect!(bad, log == expected_log, "{case}: the API saw {log:?}, expected {expected_log:?}");
-        }
-        finish(bad);
     }
 }
 
@@ -1284,7 +1166,7 @@ mod linked {
     #[test]
     fn without_a_sign_in_nothing_is_asked_of_spotify() {
         const TEST: &str = "linked::without_a_sign_in_nothing_is_asked_of_spotify";
-        if child_writes(|| shown((play_track(), spotify_app::control(Control::Next), spotify_app::now_playing()))) {
+        if child_writes(|| shown((play_track(), spotify_app::control(Control::Next), spotify_app::playback_here()))) {
             return;
         }
         let server = Server::start(|_, _| (200, String::new()));
@@ -1294,7 +1176,7 @@ mod linked {
         let actual = run_child(TEST, &dir, &server, &[]);
 
         let refused = "not signed in to Spotify for Native".to_string();
-        assert_eq!(actual, shown((Err::<(), _>(refused.clone()), Err::<(), _>(refused.clone()), Err::<Option<(String, bool)>, _>(refused))));
+        assert_eq!(actual, shown((Err::<(), _>(refused.clone()), Err::<(), _>(refused.clone()), Err::<Option<spotify_app::Playback>, _>(refused))));
         assert_eq!(server.log(), Vec::<(String, String)>::new());
     }
 
@@ -1507,7 +1389,7 @@ mod playing {
 
     /// This machine's full (DNS) host name, which `COMPUTERNAME` shortens to 15 characters.
     #[cfg(windows)]
-    fn dns_host_name() -> String {
+    pub(super) fn dns_host_name() -> String {
         use windows_sys::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
         let mut buf = [0u16; 256];
         let mut len = buf.len() as u32;
@@ -1863,27 +1745,1126 @@ mod controls {
             shown([err(NOT_READY), err(PREMIUM_NEEDED), err("Spotify asks to slow down; try again in a moment"), err("Spotify refused it (500: Server error)")])
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the Spotify app on this computer plays (`GET /v1/me/player`), the card's buttons, and
+// stopping the app when playr starts playing something itself (`spotify_remote::Remote`).
+
+mod here {
+    use super::*;
+    use eframe::egui;
+    use playr::spotify_app::{Playback, Stopped, is_this_computer, parse_playback, parse_playback_here};
+    use playr::spotify_remote::{Cmd, Remote, next_check, playr_resumed, playr_took_over, position_at, stop_note};
+    use std::sync::atomic::AtomicU64;
+
+    const PLAYER: &str = "/v1/me/player";
+    const PAUSE: &str = "/v1/me/player/pause";
+    const SEEK: &str = "/v1/me/player/seek";
+    /// The app's player id in `GET /v1/me/player`: has a `+`, so an id sent unescaped is caught.
+    const DEVICE_ID: &str = "dev+77";
+    const ON_DEVICE: &str = "device_id=dev%2B77";
+    const PAUSE_HERE: &str = "/v1/me/player/pause?device_id=dev%2B77";
+    const PROGRESS: u64 = 61_000;
+    const DURATION: u64 = 238_000;
+    const PAUSED: &str = "Paused the Spotify app";
+    const CLOSED: &str = "Closed the Spotify app playr had started";
+    const SERVER_ERROR: &str = r#"{"error":{"status":500,"message":"Server error"}}"#;
+    const REFUSED_500: &str = "Spotify refused it (500: Server error)";
+    const PREMIUM_REFUSAL: &str = r#"{"error":{"status":403,"message":"Player command failed: Premium required","reason":"PREMIUM_REQUIRED"}}"#;
+    /// How long each step of a scenario ticks. Three steps stay below the 5 s between reads
+    /// while a long song plays, so every request in a scenario's log is one a step caused.
+    const STEP: Duration = Duration::from_millis(1200);
+
+    /// `GET /v1/me/player` as Spotify answers it while a song by two plays on `device`.
+    fn player_answer(device: &str, playing: bool, progress_ms: u64) -> String {
+        player_answer_of(device, "Computer", playing, progress_ms, false)
+    }
+
+    /// `bare`: the song has neither artists nor album.
+    fn player_answer_of(device: &str, kind: &str, playing: bool, progress_ms: u64, bare: bool) -> String {
+        let mut answer = json!({
+            "device": { "id": DEVICE_ID, "name": device, "type": kind, "is_active": true, "volume_percent": 64 },
+            "shuffle_state": false,
+            "repeat_state": "off",
+            "timestamp": 1_700_000_000_123u64,
+            "progress_ms": progress_ms,
+            "is_playing": playing,
+            "currently_playing_type": "track",
+            "item": {
+                "type": "track",
+                "name": "Jóga",
+                "duration_ms": DURATION,
+                "artists": [{ "name": "Björk", "id": "a1" }, { "name": "Guest Two", "id": "a2" }],
+                "album": { "name": "Homogenic", "id": "al1" }
+            }
+        });
+        if bare {
+            let item = answer["item"].as_object_mut().unwrap();
+            item.remove("artists");
+            item.remove("album");
+        }
+        answer.to_string()
+    }
+
+    fn joga(device: &str, playing: bool) -> Playback {
+        Playback {
+            id: DEVICE_ID.into(),
+            device: device.into(),
+            playing,
+            progress_ms: PROGRESS,
+            duration_ms: DURATION,
+            title: "Jóga".into(),
+            by: "Björk, Guest Two".into(),
+            album: "Homogenic".into(),
+        }
+    }
+
+    /// (status, body) of a fake answer.
+    type Answer = (u16, &'static str);
+    type StopResult = Result<Stopped, String>;
+    /// (method, path) of each request, in order.
+    type Log = Vec<(String, String)>;
+    type ReadHere = Result<Option<Playback>, String>;
+    /// The notes said in a step (each with whether the card was gone) and the card after it.
+    type Step = (Vec<(String, bool)>, Card);
+    /// (title line, playing) as expected.
+    type Line<'a> = Option<(&'a str, bool)>;
+    /// The fewest and the most reads allowed.
+    type Reads = (usize, usize);
+
+    /// What the fake Spotify plays and how it answers.
+    #[derive(Clone, Copy)]
+    struct Scene {
+        /// The player's name in `GET /v1/me/player`; `None`: 204, nothing loaded.
+        device: Option<&'static str>,
+        /// The player's `type`.
+        kind: &'static str,
+        playing: bool,
+        progress_ms: u64,
+        /// `GET /v1/me/player` is refused with a 500.
+        read_refused: bool,
+        /// The answer to `PUT /pause`; a 2xx one pauses.
+        pause: Answer,
+        /// A pause taken leaves nothing loaded (204): the app was closed.
+        gone_when_paused: bool,
+        /// The song has neither artists nor album.
+        bare: bool,
+        /// How long `GET /v1/me/player` and `PUT /pause` take to answer.
+        read_delay_ms: u64,
+        pause_delay_ms: u64,
+    }
+
+    const PLAYING_HERE: Scene = Scene {
+        device: Some(HOST),
+        kind: "Computer",
+        playing: true,
+        progress_ms: PROGRESS,
+        read_refused: false,
+        pause: (204, ""),
+        gone_when_paused: false,
+        bare: false,
+        read_delay_ms: 0,
+        pause_delay_ms: 0,
+    };
+    const PAUSED_HERE: Scene = Scene { playing: false, ..PLAYING_HERE };
+    const NOTHING: Scene = Scene { device: None, ..PLAYING_HERE };
+    const READ_REFUSED: Scene = Scene { read_refused: true, ..PLAYING_HERE };
+
+    /// A fake Web API holding what `scene` plays: a pause, play or seek changes what the next
+    /// read sees. Its device list shows the app's player once `app_started` exists.
+    fn spotify(scene: Scene, app_started: Option<PathBuf>) -> Server {
+        let playing = Arc::new(AtomicBool::new(scene.playing));
+        let progress = Arc::new(AtomicU64::new(scene.progress_ms));
+        let gone = Arc::new(AtomicBool::new(false));
+        Server::start(move |req, _| match (req.method.as_str(), req.route()) {
+            ("GET", PLAYER) => {
+                std::thread::sleep(Duration::from_millis(scene.read_delay_ms));
+                match scene.device {
+                    _ if scene.read_refused => (500, SERVER_ERROR.into()),
+                    Some(d) if !gone.load(Ordering::SeqCst) => {
+                        (200, player_answer_of(d, scene.kind, playing.load(Ordering::SeqCst), progress.load(Ordering::SeqCst), scene.bare))
+                    }
+                    _ => (204, String::new()),
+                }
+            }
+            ("GET", DEVICES) => (200, if app_started.as_ref().is_some_and(|m| m.exists()) { crowded_devices() } else { web_player_only() }),
+            ("PUT", PAUSE) => {
+                std::thread::sleep(Duration::from_millis(scene.pause_delay_ms));
+                if (200..300).contains(&scene.pause.0) {
+                    playing.store(false, Ordering::SeqCst);
+                    gone.store(scene.gone_when_paused, Ordering::SeqCst);
+                }
+                (scene.pause.0, scene.pause.1.into())
+            }
+            ("PUT", PLAY) => {
+                if req.path != PLAY_ON_APP {
+                    playing.store(true, Ordering::SeqCst);
+                }
+                (204, String::new())
+            }
+            ("PUT", SEEK) => {
+                if let Some(ms) = req.path.split_once("position_ms=").and_then(|(_, v)| v.split('&').next()?.parse().ok()) {
+                    progress.store(ms, Ordering::SeqCst);
+                }
+                (204, String::new())
+            }
+            ("POST", _) => (204, String::new()),
+            _ => (404, String::new()),
+        })
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Pure rules.
 
     #[test]
-    fn now_playing_is_none_on_204_read_on_200_and_an_error_otherwise() {
-        const TEST: &str = "controls::now_playing_is_none_on_204_read_on_200_and_an_error_otherwise";
-        if child_writes(|| shown([spotify_app::now_playing(), spotify_app::now_playing(), spotify_app::now_playing(), spotify_app::now_playing()])) {
+    fn playr_takes_over_only_when_its_source_changes_to_a_non_empty_one() {
+        let cases = [
+            ("nothing, then a link", "", "https://youtu.be/a1", true),
+            ("one link, then another", "https://youtu.be/a1", "https://youtu.be/b2", true),
+            ("the same link stays", "https://youtu.be/a1", "https://youtu.be/a1", false),
+            ("playr stops", "https://youtu.be/a1", "", false),
+            ("nothing stays nothing", "", "", false),
+            ("a link differing only in case is another source", "C:\\Music\\a.mp3", "C:\\Music\\A.mp3", true),
+        ];
+        let mut bad = Vec::new();
+        for (case, before, now, expected) in cases {
+            let actual = playr_took_over(before, now);
+            expect!(bad, actual == expected, "{case}: playr_took_over({before:?}, {now:?}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn playr_resumes_when_it_starts_playing_again_but_not_at_a_new_sources_first_start() {
+        // (case, was playing, plays now, new source not played yet, resumed)
+        let cases: [(&str, bool, bool, bool, bool); 7] = [
+            ("unpaused", false, true, false, true),
+            ("was playing already", true, true, false, false),
+            ("does not play now", false, false, false, false),
+            ("the new source's first start", false, true, true, false),
+            ("paused", true, false, false, false),
+            ("still loading the new source", false, false, true, false),
+            ("playing on, the flag left over", true, true, true, false),
+        ];
+        let mut bad = Vec::new();
+        for (case, was, now, unplayed, expected) in cases {
+            let actual = playr_resumed(was, now, unplayed);
+            expect!(bad, actual == expected, "{case}: playr_resumed({was}, {now}, {unplayed}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    fn at(playing: bool, progress_ms: u64, duration_ms: u64) -> Playback {
+        Playback { playing, progress_ms, duration_ms, ..joga(HOST, playing) }
+    }
+
+    #[test]
+    fn the_shown_position_moves_on_only_while_playing_and_never_past_the_end() {
+        let cases: [(&str, Playback, Duration, f64); 6] = [
+            ("playing, 1.5 s after the read", at(true, 61_000, 238_000), Duration::from_millis(1500), 62.5),
+            ("paused, 1.5 s after the read", at(false, 61_000, 238_000), Duration::from_millis(1500), 61.0),
+            ("playing, right at the read", at(true, 61_000, 238_000), Duration::ZERO, 61.0),
+            ("playing past the end", at(true, 237_500, 238_000), Duration::from_secs(2), 238.0),
+            ("nothing long, playing", at(true, 0, 0), Duration::from_secs(1), 0.0),
+            // The sum would overflow a u64; it saturates and is then cut to the duration.
+            ("at the end of the u64 range", at(true, u64::MAX - 1, u64::MAX), Duration::from_secs(5), u64::MAX as f64 / 1000.0),
+        ];
+        let mut bad = Vec::new();
+        for (case, p, elapsed, expected) in cases {
+            let actual = position_at(&p, elapsed);
+            expect!(bad, actual == expected, "{case}: position_at({p:?}, {elapsed:?}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn spotify_is_read_again_half_a_second_after_the_song_ends_at_most_every_5_s_and_less_often_when_idle() {
+        let ms = Duration::from_millis;
+        let cases: [(&str, Option<Playback>, Duration); 11] = [
+            ("playing, far from the end", Some(at(true, 61_000, 238_000)), ms(5000)),
+            ("playing, 4.5 s left: 5 s", Some(at(true, 233_500, 238_000)), ms(5000)),
+            ("playing, 4.499 s left", Some(at(true, 233_501, 238_000)), ms(4999)),
+            ("playing, 3 s left", Some(at(true, 235_000, 238_000)), ms(3500)),
+            ("playing, 0.501 s left", Some(at(true, 237_499, 238_000)), ms(1001)),
+            ("playing, 0.5 s left: 1 s", Some(at(true, 237_500, 238_000)), ms(1000)),
+            ("playing, 0.1 s left: no sooner than 1 s", Some(at(true, 237_900, 238_000)), ms(1000)),
+            ("playing, read past the end", Some(at(true, 240_000, 238_000)), ms(1000)),
+            ("paused near the end", Some(at(false, 237_900, 238_000)), ms(10_000)),
+            ("paused far from the end", Some(at(false, 1_000, 238_000)), ms(10_000)),
+            ("nothing plays here", None, ms(30_000)),
+        ];
+        let mut bad = Vec::new();
+        for (case, p, expected) in cases {
+            let actual = next_check(p.as_ref());
+            expect!(bad, actual == expected, "{case}: next_check = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_stop_is_told_by_how_it_went_and_not_at_all_when_nothing_played() {
+        let cases: [(&str, Result<Stopped, String>, Option<String>); 4] = [
+            ("paused", Ok(Stopped::Paused), Some(PAUSED.into())),
+            ("closed", Ok(Stopped::Closed), Some(CLOSED.into())),
+            ("nothing played here", Ok(Stopped::NotPlaying), None),
+            ("refused", Err(PREMIUM_NEEDED.into()), Some(format!("Could not stop the Spotify app: {PREMIUM_NEEDED}"))),
+        ];
+        let mut bad = Vec::new();
+        for (case, result, expected) in cases {
+            let actual = stop_note(&result);
+            expect!(bad, actual == expected, "{case}: stop_note({result:?}) = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn this_computer_is_a_player_named_like_one_of_its_names_ignoring_case_and_spaces() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let cases: [(&str, &str, Vec<String>, bool); 11] = [
+            ("exactly the computer name", HOST, names(&[HOST]), true),
+            ("in lower case", "playr-test-pc", names(&[HOST]), true),
+            ("spaces around both", " PLAYR-TEST-PC ", names(&["playr-test-pc\t"]), true),
+            ("the second name (the DNS name)", "playr-test-pc15.corp.example", names(&["PLAYR-TEST-PC15", "PLAYR-TEST-PC15.corp.example"]), true),
+            ("an empty name is passed over for the next", "Office-PC", names(&["", "office-pc"]), true),
+            ("a name that only begins like it", "PLAYR-TEST-PC2", names(&[HOST]), false),
+            ("a browser player", "Web Player (Chrome)", names(&[HOST]), false),
+            ("another computer", "KITCHEN-PC", names(&[HOST, "PLAYR-TEST-PC.lan"]), false),
+            ("an unnamed player and an empty name", "", names(&[""]), false),
+            ("a blank player and a blank name", "  ", names(&[" "]), false),
+            ("no names at all", HOST, names(&[]), false),
+        ];
+        let mut bad = Vec::new();
+        for (case, device, names, expected) in cases {
+            let actual = is_this_computer(device, &names);
+            expect!(bad, actual == expected, "{case}: is_this_computer({device:?}, {names:?}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_player_answer_gives_the_player_the_song_its_artists_or_show_album_and_progress() {
+        let p = |device: &str, playing: bool, progress_ms: u64, duration_ms: u64, title: &str, by: &str, album: &str| Playback {
+            id: String::new(),
+            device: device.into(),
+            playing,
+            progress_ms,
+            duration_ms,
+            title: title.into(),
+            by: by.into(),
+            album: album.into(),
+        };
+        let cases: [(&str, serde_json::Value, Playback); 8] = [
+            ("a song by two, playing", serde_json::from_str(&player_answer(HOST, true, PROGRESS)).unwrap(), joga(HOST, true)),
+            (
+                "an episode: its show, no album",
+                json!({ "device": { "id": "kit-9", "name": "Kitchen speaker" }, "is_playing": false, "progress_ms": 1_234_567, "item": { "name": "Ep 7", "duration_ms": 3_600_000, "show": { "name": "The Show" } } }),
+                Playback { id: "kit-9".into(), ..p("Kitchen speaker", false, 1_234_567, 3_600_000, "Ep 7", "The Show", "") },
+            ),
+            (
+                "no artists listed: the show",
+                json!({ "device": { "name": "D3" }, "is_playing": true, "progress_ms": 7, "item": { "name": "Ep 8", "duration_ms": 900, "artists": [], "show": { "name": "Show B" } } }),
+                p("D3", true, 7, 900, "Ep 8", "Show B", ""),
+            ),
+            (
+                "an artist without a name is left out",
+                json!({ "device": { "name": "D4" }, "is_playing": true, "progress_ms": 12, "item": { "name": "Song C", "duration_ms": 345, "artists": [{ "id": "y" }, { "name": "Third" }], "album": { "name": "Album C" } } }),
+                p("D4", true, 12, 345, "Song C", "Third", "Album C"),
+            ),
+            (
+                "no player, artists, show or album",
+                json!({ "is_playing": true, "progress_ms": 21, "item": { "name": "Lone", "duration_ms": 4321 } }),
+                p("", true, 21, 4321, "Lone", "", ""),
+            ),
+            (
+                "progress past the end is cut to the duration",
+                json!({ "device": { "name": "D6" }, "is_playing": true, "progress_ms": 250_000, "item": { "name": "Song E", "duration_ms": 238_000 } }),
+                p("D6", true, 238_000, 238_000, "Song E", "", ""),
+            ),
+            ("neither playing nor progress stated", json!({ "device": { "name": "D7" }, "item": { "name": "Song F", "duration_ms": 5555 } }), p("D7", false, 0, 5555, "Song F", "", "")),
+            (
+                "a duration of zero cuts the progress to zero",
+                json!({ "device": { "name": "D8" }, "is_playing": true, "progress_ms": 5_000, "item": { "name": "Song G", "duration_ms": 0 } }),
+                p("D8", true, 0, 0, "Song G", "", ""),
+            ),
+        ];
+        let mut bad = Vec::new();
+        for (case, answer, expected) in cases {
+            let actual = parse_playback(&answer.to_string());
+            expect!(bad, actual.as_ref() == Some(&expected), "{case}: parse_playback({answer}) = {actual:?}, expected Some({expected:?})");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn what_plays_here_is_a_computer_player_named_like_this_one() {
+        let names = vec![HOST.to_string(), "PLAYR-TEST-PC.corp.example".to_string()];
+        let without_type = json!({ "device": { "id": DEVICE_ID, "name": HOST }, "is_playing": true, "progress_ms": PROGRESS, "item": { "name": "Jóga", "duration_ms": DURATION, "artists": [{ "name": "Björk" }, { "name": "Guest Two" }], "album": { "name": "Homogenic" } } }).to_string();
+        let cases: [(&str, String, Option<Playback>); 9] = [
+            ("this computer", player_answer_of(HOST, "Computer", true, PROGRESS, false), Some(joga(HOST, true))),
+            ("type in capitals, paused", player_answer_of(HOST, "COMPUTER", false, PROGRESS, false), Some(joga(HOST, false))),
+            (
+                "named by the DNS name in lower case",
+                player_answer_of("playr-test-pc.corp.example", "computer", true, PROGRESS, false),
+                Some(joga("playr-test-pc.corp.example", true)),
+            ),
+            ("a phone named like this computer", player_answer_of(HOST, "Smartphone", true, PROGRESS, false), None),
+            ("a speaker named like this computer", player_answer_of(HOST, "Speaker", true, PROGRESS, false), None),
+            ("no type", without_type, None),
+            ("another computer", player_answer_of("KITCHEN-PC", "Computer", true, PROGRESS, false), None),
+            ("a browser player", player_answer_of("Web Player (Chrome)", "Computer", true, PROGRESS, false), None),
+            ("nothing loaded on this computer", json!({ "device": { "name": HOST, "type": "Computer" }, "is_playing": false, "item": null }).to_string(), None),
+        ];
+        let mut bad = Vec::new();
+        for (case, answer, expected) in cases {
+            let actual = parse_playback_here(&answer, &names);
+            expect!(bad, actual == expected, "{case}: parse_playback_here({answer}) = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_player_answer_without_a_named_item_or_not_json_is_none() {
+        let cases: [(&str, String); 8] = [
+            ("no item", json!({ "device": { "name": HOST }, "is_playing": true }).to_string()),
+            ("item null (an advert)", json!({ "device": { "name": HOST }, "is_playing": true, "item": null, "currently_playing_type": "ad" }).to_string()),
+            ("item not an object", json!({ "device": { "name": HOST }, "item": "Jóga" }).to_string()),
+            ("an item without a name", json!({ "item": { "duration_ms": 1000, "artists": [{ "name": "Fifth" }] } }).to_string()),
+            ("an item with an empty name", json!({ "item": { "name": "", "duration_ms": 1000 } }).to_string()),
+            ("nothing", "{}".to_string()),
+            ("not JSON", "<html>Bad gateway</html>".to_string()),
+            ("empty", String::new()),
+        ];
+        let mut bad = Vec::new();
+        for (case, answer) in cases {
+            let actual = parse_playback(&answer);
+            expect!(bad, actual.is_none(), "{case}: parse_playback({answer:?}) = {actual:?}, expected None");
+        }
+        finish(bad);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // spotify_app against the fake Web API.
+
+    #[test]
+    fn what_plays_here_is_read_only_from_this_computers_app() {
+        const TEST: &str = "here::what_plays_here_is_read_only_from_this_computers_app";
+        if child_writes(|| shown(spotify_app::playback_here())) {
             return;
         }
-        let server = Server::start(|_, earlier| match earlier {
-            0 => (204, String::new()),
-            1 => (200, json!({ "is_playing": true, "item": { "name": "Jóga", "artists": [{ "name": "Björk" }] } }).to_string()),
-            2 => (200, "{}".into()),
-            _ => (500, r#"{"error":{"status":500,"message":"Server error"}}"#.into()),
-        });
-        let dir = signed_in_dir("now_playing");
+        let cases: [(&str, Scene, ReadHere); 7] = [
+            ("the app here plays", PLAYING_HERE, Ok(Some(joga(HOST, true)))),
+            ("the app here, named in lower case with spaces", Scene { device: Some(" playr-test-pc "), ..PAUSED_HERE }, Ok(Some(joga(" playr-test-pc ", false)))),
+            ("a browser player plays", Scene { device: Some("Web Player (Chrome)"), ..PLAYING_HERE }, Ok(None)),
+            ("another computer plays", Scene { device: Some("KITCHEN-PC"), ..PLAYING_HERE }, Ok(None)),
+            ("a phone named like this computer plays", Scene { kind: "Smartphone", ..PLAYING_HERE }, Ok(None)),
+            ("nothing loaded (204)", NOTHING, Ok(None)),
+            ("refused", READ_REFUSED, Err(REFUSED_500.into())),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, scene, expected)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("playback_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[]);
+            let log = server.log();
+            expect!(bad, actual == shown(&expected), "{case}: playback_here = {actual}, expected {expected:?}");
+            expect!(bad, log == [get(PLAYER)], "{case}: requests {log:?}");
+        }
+        finish(bad);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_15_character_computer_name_also_knows_the_player_by_the_dns_host_name() {
+        const TEST: &str = "here::a_15_character_computer_name_also_knows_the_player_by_the_dns_host_name";
+        if child_writes(|| shown(spotify_app::playback_here())) {
+            return;
+        }
+        let dns: &'static str = Box::leak(super::playing::dns_host_name().into_boxed_str());
+        let cases = [("cut to 15", "PLAYR-TEST-PC15", Some(joga(dns, true))), ("14 characters: only the computer name", "PLAYR-TEST-P14", None)];
+        let mut bad = Vec::new();
+        for (i, (case, computer, expected)) in cases.into_iter().enumerate() {
+            assert!(!dns.eq_ignore_ascii_case(computer), "the machine's DNS name is the test's computer name");
+            let server = spotify(Scene { device: Some(dns), ..PLAYING_HERE }, None);
+            let dir = signed_in_dir(&format!("playback_dns_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[("COMPUTERNAME", computer)]);
+            let wanted = shown(Ok::<_, String>(expected));
+            expect!(bad, actual == wanted, "{case}: playback_here = {actual}, expected {wanted}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_command_for_one_player_carries_its_id_escaped_and_a_seek_the_position_in_milliseconds() {
+        const TEST: &str = "here::a_command_for_one_player_carries_its_id_escaped_and_a_seek_the_position_in_milliseconds";
+        if child_writes(|| {
+            shown((
+                spotify_app::control_on(Control::Previous, Some(DEVICE_ID)),
+                spotify_app::control_on(Control::Resume, None),
+                spotify_app::control_on(Control::Next, Some("")),
+                spotify_app::seek(83_250, Some(DEVICE_ID)),
+                spotify_app::seek(4_000, Some("")),
+                spotify_app::seek(0, None),
+            ))
+        }) {
+            return;
+        }
+        let server = Server::start(|req, _| if req.path.ends_with("position_ms=0") { (404, String::new()) } else { (204, String::new()) });
+        let dir = signed_in_dir("on_device");
 
         let actual = run_child(TEST, &dir, &server, &[]);
 
-        let expected: [Result<Option<(String, bool)>, String>; 4] =
-            [Ok(None), Ok(Some(("Jóga — Björk".into(), true))), Ok(None), Err("Spotify refused it (500: Server error)".into())];
-        assert_eq!(actual, shown(expected));
-        assert_eq!(server.log(), vec![get(NOW); 4]);
+        assert_eq!(actual, shown((ok(), ok(), ok(), ok(), ok(), err(NOT_READY))));
+        assert_eq!(
+            server.log(),
+            [
+                post(&format!("/v1/me/player/previous?{ON_DEVICE}")),
+                put(PLAY),
+                post("/v1/me/player/next"),
+                put(&format!("{SEEK}?position_ms=83250&{ON_DEVICE}")),
+                put(&format!("{SEEK}?position_ms=4000")),
+                put(&format!("{SEEK}?position_ms=0")),
+            ]
+        );
+    }
+
+    /// In the child: the [`Playback`] named by `PLAYR_TEST_PLAYBACK` = `<id>|<playing>`.
+    fn playback_from_env() -> Playback {
+        let spec = std::env::var("PLAYR_TEST_PLAYBACK").unwrap();
+        let (id, playing) = spec.split_once('|').unwrap();
+        Playback { id: id.into(), ..joga(HOST, playing == "true") }
+    }
+
+    #[test]
+    fn stopping_the_app_playr_did_not_start_pauses_its_player_unless_it_is_paused_already() {
+        const TEST: &str = "here::stopping_the_app_playr_did_not_start_pauses_its_player_unless_it_is_paused_already";
+        if child_writes(|| shown((spotify_app::started_by_playr(), spotify_app::stop_app(&playback_from_env()), spotify_app::started_by_playr()))) {
+            return;
+        }
+        let cases: [(&str, &str, Answer, StopResult, Log); 5] = [
+            ("playing, pause taken", "dev+77|true", (204, ""), Ok(Stopped::Paused), vec![put(PAUSE_HERE)]),
+            ("playing, pause refused: premium", "dev+77|true", (403, PREMIUM_REFUSAL), Err(PREMIUM_NEEDED.into()), vec![put(PAUSE_HERE)]),
+            ("playing, pause refused: no active player", "dev+77|true", (404, ""), Err(NOT_READY.into()), vec![put(PAUSE_HERE)]),
+            ("playing on a player without an id", "|true", (204, ""), Ok(Stopped::Paused), vec![put(PAUSE)]),
+            ("paused already: no pause sent", "dev+77|false", (403, PREMIUM_REFUSAL), Ok(Stopped::Paused), vec![]),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, playback, pause, expected, expected_log)) in cases.into_iter().enumerate() {
+            let server = spotify(Scene { pause, ..PLAYING_HERE }, None);
+            let dir = signed_in_dir(&format!("stop_app_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[("PLAYR_TEST_PLAYBACK", playback)]);
+            let wanted = shown((false, expected, false));
+            let log = server.log();
+            expect!(bad, actual == wanted, "{case}: (started before, stop_app, started after) = {actual}, expected {wanted}");
+            expect!(bad, log == expected_log, "{case}: requests {log:?}, expected {expected_log:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn stopping_if_playing_here_pauses_only_a_song_playing_on_this_computer() {
+        const TEST: &str = "here::stopping_if_playing_here_pauses_only_a_song_playing_on_this_computer";
+        if child_writes(|| shown(spotify_app::stop_if_playing_here())) {
+            return;
+        }
+        let cases: [(&str, Scene, StopResult, Log); 7] = [
+            ("playing here", PLAYING_HERE, Ok(Stopped::Paused), vec![get(PLAYER), put(PAUSE_HERE)]),
+            ("a phone named like this computer plays", Scene { kind: "Smartphone", ..PLAYING_HERE }, Ok(Stopped::NotPlaying), vec![get(PLAYER)]),
+            ("playing here, the pause refused", Scene { pause: (403, PREMIUM_REFUSAL), ..PLAYING_HERE }, Err(PREMIUM_NEEDED.into()), vec![get(PLAYER), put(PAUSE_HERE)]),
+            ("paused here", PAUSED_HERE, Ok(Stopped::NotPlaying), vec![get(PLAYER)]),
+            ("playing on another computer", Scene { device: Some("KITCHEN-PC"), ..PLAYING_HERE }, Ok(Stopped::NotPlaying), vec![get(PLAYER)]),
+            ("nothing loaded", NOTHING, Ok(Stopped::NotPlaying), vec![get(PLAYER)]),
+            ("the read refused", READ_REFUSED, Err(REFUSED_500.into()), vec![get(PLAYER)]),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, scene, expected, expected_log)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("stop_if_here_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[]);
+            let log = server.log();
+            expect!(bad, actual == shown(&expected), "{case}: stop_if_playing_here = {actual}, expected {expected:?}");
+            expect!(bad, log == expected_log, "{case}: requests {log:?}, expected {expected_log:?}");
+        }
+        finish(bad);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The Remote, ticked as the app's frames tick it.
+
+    type Card = Option<(String, bool)>;
+    /// Per step: the notes said (each with whether the card was gone in that frame) and the
+    /// card at the step's end.
+    type Steps = Vec<(Vec<(String, bool)>, Card)>;
+
+    fn card(remote: &Remote) -> Card {
+        remote.shown().map(|(p, _)| (p.title.clone(), p.playing))
+    }
+
+    /// Ticks `remote` with what playr plays every 20 ms for `window`; returns the notes said.
+    fn tick_for(remote: &mut Remote, ctx: &egui::Context, (source, playing, active): (&str, bool, bool), window: Duration) -> Vec<(String, bool)> {
+        let started = Instant::now();
+        let mut said = Vec::new();
+        while started.elapsed() < window {
+            if let Some(note) = remote.tick(ctx, source, playing, active) {
+                said.push((note, remote.shown().is_none()));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        said
+    }
+
+    /// Runs each (source, playr playing, active) step for [`STEP`] on a fresh Remote.
+    fn drive(steps: &[(String, bool, bool)]) -> Steps {
+        let ctx = egui::Context::default();
+        let mut remote = Remote::default();
+        steps
+            .iter()
+            .map(|(source, playing, active)| {
+                let said = tick_for(&mut remote, &ctx, (source, *playing, *active), STEP);
+                (said, card(&remote))
+            })
+            .collect()
+    }
+
+    /// playr plays `source` (Native on).
+    const fn plays(source: &str) -> (&str, bool, bool) {
+        (source, true, true)
+    }
+
+    /// playr holds `source` paused, or stopped with `""` (Native on).
+    const fn halted(source: &str) -> (&str, bool, bool) {
+        (source, false, true)
+    }
+
+    /// Native off or signed out while playr plays `source`.
+    const fn off(source: &str) -> (&str, bool, bool) {
+        (source, true, false)
+    }
+
+    fn step(notes: &[(&str, bool)], card: Option<(&str, bool)>) -> (Vec<(String, bool)>, Card) {
+        (notes.iter().map(|(n, gone)| (n.to_string(), *gone)).collect(), card.map(|(t, p)| (t.to_string(), p)))
+    }
+
+    const ON: Option<(&str, bool)> = Some(("Jóga", true));
+    const OFF: Option<(&str, bool)> = Some(("Jóga", false));
+
+    #[test]
+    fn playr_playing_something_new_stops_the_spotify_app_only_when_it_plays_here() {
+        const TEST: &str = "here::playr_playing_something_new_stops_the_spotify_app_only_when_it_plays_here";
+        if child_writes(|| {
+            let steps: Vec<(String, bool, bool)> = serde_json::from_str(&std::env::var("PLAYR_TEST_STEPS").unwrap()).unwrap();
+            shown(drive(&steps))
+        }) {
+            return;
+        }
+        let premium = format!("Could not stop the Spotify app: {PREMIUM_NEEDED}");
+        let not_ready = format!("Could not stop the Spotify app: {NOT_READY}");
+        let unread = format!("Could not stop the Spotify app: {REFUSED_500}");
+        let paused_log = vec![get(PLAYER), get(PLAYER), put(PAUSE_HERE), get(PLAYER)];
+        let two_reads = vec![get(PLAYER), get(PLAYER)];
+        // The first read, the stop's check, and the read every finished stop asks for.
+        let checked_only = vec![get(PLAYER); 3];
+        let a_b = vec![plays("a"), plays("b")];
+        type Case<'a> = (&'a str, Scene, Vec<(&'a str, bool, bool)>, Steps, Log);
+        let cases: Vec<Case> = vec![
+            ("the first frame never counts", PLAYING_HERE, vec![plays("a")], vec![step(&[], ON)], vec![get(PLAYER)]),
+            (
+                "playr resumes what it had paused: paused",
+                PLAYING_HERE,
+                vec![plays("a"), halted("a"), plays("a")],
+                vec![step(&[], ON), step(&[], ON), step(&[(PAUSED, false)], OFF)],
+                paused_log.clone(),
+            ),
+            (
+                "a new source starting to play right after its stop does not stop again",
+                PLAYING_HERE,
+                vec![plays("a"), halted("b"), plays("b")],
+                vec![step(&[], ON), step(&[(PAUSED, false)], OFF), step(&[], OFF)],
+                paused_log.clone(),
+            ),
+            (
+                "a new source loading over many frames, then playing, does not stop again",
+                PLAYING_HERE,
+                vec![plays("a"), halted("b"), halted("b"), plays("b")],
+                vec![step(&[], ON), step(&[(PAUSED, false)], OFF), step(&[], OFF), step(&[], OFF)],
+                paused_log.clone(),
+            ),
+            (
+                "the new source played, paused and played again: checked again",
+                PLAYING_HERE,
+                vec![plays("a"), halted("b"), plays("b"), halted("b"), plays("b")],
+                vec![step(&[], ON), step(&[(PAUSED, false)], OFF), step(&[], OFF), step(&[], OFF), step(&[], OFF)],
+                [paused_log.clone(), vec![get(PLAYER), get(PLAYER)]].concat(),
+            ),
+            ("playr resumes while nothing plays here", PAUSED_HERE, vec![plays("a"), halted("a"), plays("a")], vec![step(&[], OFF); 3], checked_only.clone()),
+            ("a, then b, while the app here plays: paused", PLAYING_HERE, a_b.clone(), vec![step(&[], ON), step(&[(PAUSED, false)], OFF)], paused_log.clone()),
+            (
+                "the app here named in lower case with spaces",
+                Scene { device: Some(" playr-test-pc "), ..PLAYING_HERE },
+                a_b.clone(),
+                vec![step(&[], ON), step(&[(PAUSED, false)], OFF)],
+                paused_log.clone(),
+            ),
+            (
+                "playr stopping never counts, the next pick does",
+                PLAYING_HERE,
+                vec![plays("a"), halted(""), plays("b")],
+                vec![step(&[], ON), step(&[], ON), step(&[(PAUSED, false)], OFF)],
+                paused_log.clone(),
+            ),
+            ("nothing played by playr before the pick", PLAYING_HERE, vec![halted(""), plays("b")], vec![step(&[], ON), step(&[(PAUSED, false)], OFF)], paused_log.clone()),
+            ("a pick that has not started playing yet", PLAYING_HERE, vec![plays("a"), halted("b")], vec![step(&[], ON), step(&[(PAUSED, false)], OFF)], paused_log.clone()),
+            ("a browser player plays", Scene { device: Some("Web Player (Chrome)"), ..PLAYING_HERE }, a_b.clone(), vec![step(&[], None), step(&[], None)], checked_only.clone()),
+            ("another computer plays", Scene { device: Some("KITCHEN-PC"), ..PLAYING_HERE }, a_b.clone(), vec![step(&[], None), step(&[], None)], checked_only.clone()),
+            ("a phone named like this computer plays", Scene { kind: "Smartphone", ..PLAYING_HERE }, a_b.clone(), vec![step(&[], None), step(&[], None)], checked_only.clone()),
+            ("the app here is paused", PAUSED_HERE, a_b.clone(), vec![step(&[], OFF), step(&[], OFF)], checked_only.clone()),
+            ("nothing loaded", NOTHING, a_b.clone(), vec![step(&[], None), step(&[], None)], checked_only.clone()),
+            (
+                "the pause refused: premium",
+                Scene { pause: (403, PREMIUM_REFUSAL), ..PLAYING_HERE },
+                a_b.clone(),
+                vec![step(&[], ON), step(&[(premium.as_str(), false)], ON)],
+                paused_log.clone(),
+            ),
+            (
+                "the pause refused: no active player",
+                Scene { pause: (404, ""), ..PLAYING_HERE },
+                a_b.clone(),
+                vec![step(&[], ON), step(&[(not_ready.as_str(), false)], ON)],
+                paused_log.clone(),
+            ),
+            ("the read refused", READ_REFUSED, a_b.clone(), vec![step(&[], None), step(&[(unread.as_str(), true)], None)], checked_only.clone()),
+            ("Native off or signed out", PLAYING_HERE, vec![off("a"), off("b")], vec![step(&[], None), step(&[], None)], vec![]),
+            ("turned off after showing, then a pick", PLAYING_HERE, vec![plays("a"), off("b")], vec![step(&[], ON), step(&[], None)], vec![get(PLAYER)]),
+            (
+                "turned off and on again with the same source",
+                PLAYING_HERE,
+                vec![plays("a"), off("a"), plays("a")],
+                vec![step(&[], ON), step(&[], None), step(&[], ON)],
+                two_reads.clone(),
+            ),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, scene, steps, expected, expected_log)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("remote_switch_{i}"));
+            let steps_json = serde_json::to_string(&steps).unwrap();
+            let actual = run_child(TEST, &dir, &server, &[("PLAYR_TEST_STEPS", &steps_json)]);
+            let log = server.log();
+            expect!(bad, actual == shown(&expected), "{case}: per step (notes, card) = {actual}\n  expected {}", shown(&expected));
+            expect!(bad, log == expected_log, "{case}: requests {log:?}, expected {expected_log:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn picks_in_quick_succession_stop_the_app_once() {
+        const TEST: &str = "here::picks_in_quick_succession_stop_the_app_once";
+        if child_writes(|| {
+            let ctx = egui::Context::default();
+            let mut remote = Remote::default();
+            tick_for(&mut remote, &ctx, plays("a"), STEP);
+            let mut said = Vec::new();
+            for source in ["b", "c", "d"] {
+                said.extend(remote.tick(&ctx, source, true, true).map(|n| (n, false)));
+            }
+            said.extend(tick_for(&mut remote, &ctx, plays("d"), STEP));
+            shown((said, card(&remote)))
+        }) {
+            return;
+        }
+        let server = spotify(PLAYING_HERE, None);
+        let dir = signed_in_dir("remote_quick");
+
+        let actual = run_child(TEST, &dir, &server, &[]);
+
+        let log = server.log();
+        let pauses = log.iter().filter(|r| **r == put(PAUSE_HERE)).count();
+        assert_eq!(actual, shown(step(&[(PAUSED, false)], OFF)), "(notes, card)");
+        assert_eq!(pauses, 1, "{log:?}");
+    }
+
+    #[test]
+    fn spotify_is_read_again_by_the_rule_of_what_plays() {
+        const TEST: &str = "here::spotify_is_read_again_by_the_rule_of_what_plays";
+        if child_writes(|| {
+            let window = Duration::from_millis(std::env::var("PLAYR_TEST_WINDOW").unwrap().parse().unwrap());
+            let mut remote = Remote::default();
+            tick_for(&mut remote, &egui::Context::default(), halted(""), window);
+            shown(card(&remote))
+        }) {
+            return;
+        }
+        // There is no clock to hold, so the bounds only lean on what a slow machine cannot do:
+        // read sooner than the rule allows. 0.5 s left: one read at most every 1 s; in 3 s that
+        // is the first read and one or two more, never four.
+        let ending = Scene { progress_ms: DURATION - 500, ..PLAYING_HERE };
+        let cases: [(&str, Scene, u64, Reads, Card); 5] = [
+            ("playing, 0.5 s left: not again within 0.6 s", ending, 600, (1, 1), step(&[], ON).1),
+            ("playing, 0.5 s left: again every 1 s", ending, 3000, (2, 3), step(&[], ON).1),
+            ("playing far from the end: not again within 3 s", PLAYING_HERE, 3000, (1, 1), step(&[], ON).1),
+            ("paused near the end: not again within 3 s", Scene { playing: false, ..ending }, 3000, (1, 1), step(&[], OFF).1),
+            ("nothing loaded: not again within 3 s", NOTHING, 3000, (1, 1), None),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, scene, window, (least, most), expected)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("remote_cadence_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[("PLAYR_TEST_WINDOW", &window.to_string())]);
+            let log = server.log();
+            let reads = log.len();
+            expect!(bad, actual == shown(&expected), "{case}: card {actual}, expected {expected:?}");
+            expect!(bad, log.iter().all(|r| *r == get(PLAYER)), "{case}: requests {log:?}, expected only reads");
+            expect!(bad, (least..=most).contains(&reads), "{case}: {reads} reads, expected {least} to {most}");
+        }
+        finish(bad);
+    }
+
+    /// (case, scene, command, at once: (playing, moving, position for a seek), notes, after
+    /// the re-read: (playing, position for a seek), requests after the first read)
+    type CommandCase = (&'static str, Scene, Cmd, (bool, bool, String), Vec<(String, bool)>, (bool, String), Vec<(String, String)>);
+
+    fn command_cases() -> Vec<CommandCase> {
+        let none = || "-".to_string();
+        let seek_to = |ms: u64| put(&format!("{SEEK}?position_ms={ms}&{ON_DEVICE}"));
+        vec![
+            ("⏯ while playing pauses at once", PLAYING_HERE, Cmd::PlayPause, (false, false, none()), vec![], (false, none()), vec![put(PAUSE_HERE), get(PLAYER)]),
+            ("⏯ while paused plays at once", PAUSED_HERE, Cmd::PlayPause, (true, true, none()), vec![], (true, none()), vec![put(&format!("{PLAY}?{ON_DEVICE}")), get(PLAYER)]),
+            ("seek", PAUSED_HERE, Cmd::Seek(83.25), (false, false, "83.25".into()), vec![], (false, "83.25".into()), vec![seek_to(83_250), get(PLAYER)]),
+            ("seek before the start", PAUSED_HERE, Cmd::Seek(-3.0), (false, false, "0.00".into()), vec![], (false, "0.00".into()), vec![seek_to(0), get(PLAYER)]),
+            ("seek to the very end", PAUSED_HERE, Cmd::Seek(238.0), (false, false, "238.00".into()), vec![], (false, "238.00".into()), vec![seek_to(DURATION), get(PLAYER)]),
+            ("seek past the end stops at the end", PAUSED_HERE, Cmd::Seek(500.5), (false, false, "238.00".into()), vec![], (false, "238.00".into()), vec![seek_to(DURATION), get(PLAYER)]),
+            ("⏮", PLAYING_HERE, Cmd::Previous, (true, true, none()), vec![], (true, none()), vec![post(&format!("/v1/me/player/previous?{ON_DEVICE}")), get(PLAYER)]),
+            ("⏭", PLAYING_HERE, Cmd::Next, (true, true, none()), vec![], (true, none()), vec![post(&format!("/v1/me/player/next?{ON_DEVICE}")), get(PLAYER)]),
+            ("⏹ pauses the app playr did not start", PLAYING_HERE, Cmd::Stop, (true, true, none()), vec![(PAUSED.into(), false)], (false, none()), vec![put(PAUSE_HERE), get(PLAYER)]),
+            ("⏹ on a paused card sends no pause", PAUSED_HERE, Cmd::Stop, (false, false, none()), vec![(PAUSED.into(), false)], (false, none()), vec![get(PLAYER)]),
+        ]
+    }
+
+    #[test]
+    fn with_no_card_the_buttons_do_nothing() {
+        const TEST: &str = "here::with_no_card_the_buttons_do_nothing";
+        if child_writes(|| {
+            let ctx = egui::Context::default();
+            let mut remote = Remote::default();
+            tick_for(&mut remote, &ctx, halted(""), STEP);
+            for cmd in [Cmd::Previous, Cmd::PlayPause, Cmd::Next, Cmd::Seek(12.5), Cmd::Stop] {
+                remote.command(&ctx, cmd);
+            }
+            let said = tick_for(&mut remote, &ctx, halted(""), STEP);
+            shown((said, card(&remote)))
+        }) {
+            return;
+        }
+        let server = spotify(NOTHING, None);
+        let dir = signed_in_dir("remote_no_card");
+
+        let actual = run_child(TEST, &dir, &server, &[]);
+
+        assert_eq!(actual, shown(step(&[], None)), "(notes, card)");
+        assert_eq!(server.log(), [get(PLAYER)]);
+    }
+
+    #[test]
+    fn the_cards_buttons_show_their_effect_at_once_and_ask_spotify() {
+        const TEST: &str = "here::the_cards_buttons_show_their_effect_at_once_and_ask_spotify";
+        if is_child() {
+            let i: usize = std::env::var("PLAYR_TEST_CASE").unwrap().parse().unwrap();
+            let cmd = command_cases()[i].2;
+            child_writes(|| {
+                let ctx = egui::Context::default();
+                let mut remote = Remote::default();
+                tick_for(&mut remote, &ctx, halted(""), STEP);
+                let pos = |remote: &Remote| if matches!(cmd, Cmd::Seek(_)) { format!("{:.2}", remote.shown().unwrap().1) } else { "-".into() };
+                remote.command(&ctx, cmd);
+                let (playing, first) = remote.shown().map(|(p, at)| (p.playing, at)).unwrap();
+                let at_once_pos = pos(&remote);
+                // No tick in between, so the shown card only moves by the clock.
+                std::thread::sleep(Duration::from_millis(300));
+                let moving = remote.shown().unwrap().1 != first;
+                let said = tick_for(&mut remote, &ctx, halted(""), Duration::from_millis(2000));
+                let after = (remote.shown().unwrap().0.playing, pos(&remote));
+                shown(((playing, moving, at_once_pos), said, after))
+            });
+            return;
+        }
+        let mut bad = Vec::new();
+        for (i, (case, scene, _, at_once, said, after, requests)) in command_cases().into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("remote_command_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[("PLAYR_TEST_CASE", &i.to_string())]);
+            let expected = shown((at_once, said, after));
+            let mut expected_log = vec![get(PLAYER)];
+            expected_log.extend(requests);
+            let log = server.log();
+            expect!(bad, actual == expected, "{case}: (at once, notes, after) = {actual}, expected {expected}");
+            expect!(bad, log == expected_log, "{case}: requests {log:?}, expected {expected_log:?}");
+        }
+        finish(bad);
+    }
+
+    /// The child's side of [`reads_wait_for_each_other_and_for_a_stop`]: what the Remote is put
+    /// through, by `PLAYR_TEST_SCRIPT`.
+    fn run_script(script: &str) -> String {
+        let ctx = egui::Context::default();
+        let mut remote = Remote::default();
+        let mut said = Vec::new();
+        match script {
+            "check_soon" | "no check_soon" => {
+                said.extend(tick_for(&mut remote, &ctx, plays("a"), STEP));
+                if script == "check_soon" {
+                    remote.check_soon();
+                }
+                said.extend(tick_for(&mut remote, &ctx, plays("a"), STEP));
+            }
+            "check_soon, then a pick in the same frame" => {
+                said.extend(tick_for(&mut remote, &ctx, plays("a"), STEP));
+                remote.check_soon();
+                said.extend(tick_for(&mut remote, &ctx, plays("b"), STEP));
+            }
+            "ticking through a slow read" => said.extend(tick_for(&mut remote, &ctx, plays("a"), STEP)),
+            "pick b, it plays, pause it, Spotify starts here, unpause b" => {
+                for step in [plays("a"), halted("b"), plays("b"), halted("b")] {
+                    said.extend(tick_for(&mut remote, &ctx, step, STEP));
+                }
+                said.push((format!("{:?}", spotify_app::control_on(Control::Resume, Some(DEVICE_ID))), false));
+                said.extend(tick_for(&mut remote, &ctx, plays("b"), STEP));
+            }
+            "a pick while the first read is under way" => {
+                said.extend(remote.tick(&ctx, "a", true, true).map(|n| (n, false)));
+                said.extend(tick_for(&mut remote, &ctx, plays("b"), Duration::from_millis(3000)));
+            }
+            other => panic!("unknown script {other}"),
+        }
+        shown((said, card(&remote)))
+    }
+
+    #[test]
+    fn reads_wait_for_each_other_and_for_a_stop() {
+        const TEST: &str = "here::reads_wait_for_each_other_and_for_a_stop";
+        if child_writes(|| run_script(&std::env::var("PLAYR_TEST_SCRIPT").unwrap())) {
+            return;
+        }
+        let paused_log = vec![get(PLAYER), get(PLAYER), put(PAUSE_HERE), get(PLAYER)];
+        let cases: [(&str, Scene, Step, Log); 5] = [
+            // Paused here: the next read would be 10 s away.
+            ("check_soon", PAUSED_HERE, step(&[], OFF), vec![get(PLAYER), get(PLAYER)]),
+            ("no check_soon", PAUSED_HERE, step(&[], OFF), vec![get(PLAYER)]),
+            // The pause takes 0.4 s; no read may start while the stop runs, though one is due.
+            ("check_soon, then a pick in the same frame", Scene { pause_delay_ms: 400, ..PLAYING_HERE }, step(&[(PAUSED, false)], OFF), paused_log.clone()),
+            ("ticking through a slow read", Scene { read_delay_ms: 400, ..PLAYING_HERE }, step(&[], ON), vec![get(PLAYER)]),
+            // The first read (0.6 s) still says "playing" when it lands, after the pause: it is
+            // dropped, so no card shows at the note and the read after the stop has the last word.
+            ("a pick while the first read is under way", Scene { read_delay_ms: 600, ..PLAYING_HERE }, step(&[(PAUSED, true)], OFF), paused_log.clone()),
+        ];
+        let mut bad = Vec::new();
+        for (i, (script, scene, expected, expected_log)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("remote_script_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[("PLAYR_TEST_SCRIPT", script)]);
+            let log = server.log();
+            expect!(bad, actual == shown(&expected), "{script}: (notes, card) = {actual}, expected {}", shown(&expected));
+            expect!(bad, log == expected_log, "{script}: requests {log:?}, expected {expected_log:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn unpausing_playr_soon_after_a_pick_stops_spotify_again() {
+        const TEST: &str = "here::unpausing_playr_soon_after_a_pick_stops_spotify_again";
+        const SCRIPT: &str = "pick b, it plays, pause it, Spotify starts here, unpause b";
+        if child_writes(|| run_script(SCRIPT)) {
+            return;
+        }
+        let server = spotify(PLAYING_HERE, None);
+        let dir = signed_in_dir("remote_resume_soon");
+
+        let actual = run_child(TEST, &dir, &server, &[("PLAYR_TEST_SCRIPT", SCRIPT)]);
+
+        // The pick's stop, the user's resume of Spotify ("Ok(())" marks it), the unpause's stop.
+        assert_eq!(actual, shown(step(&[(PAUSED, false), ("Ok(())", false), (PAUSED, false)], OFF)), "(notes, card)");
+        assert_eq!(
+            server.log(),
+            [get(PLAYER), get(PLAYER), put(PAUSE_HERE), get(PLAYER), put(&format!("{PLAY}?{ON_DEVICE}")), get(PLAYER), put(PAUSE_HERE), get(PLAYER)]
+        );
+    }
+
+    #[test]
+    fn the_spotify_windows_line_is_the_title_with_its_artists_and_whether_it_plays() {
+        const TEST: &str = "here::the_spotify_windows_line_is_the_title_with_its_artists_and_whether_it_plays";
+        if child_writes(|| {
+            let mut remote = Remote::default();
+            tick_for(&mut remote, &egui::Context::default(), halted(""), STEP);
+            shown(remote.summary())
+        }) {
+            return;
+        }
+        let cases: [(&str, Scene, Line); 3] = [
+            ("a song by two, playing", PLAYING_HERE, Some(("Jóga — Björk, Guest Two", true))),
+            ("a song without artists, paused: the title alone", Scene { bare: true, ..PAUSED_HERE }, Some(("Jóga", false))),
+            ("nothing here", NOTHING, None),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, scene, expected)) in cases.into_iter().enumerate() {
+            let server = spotify(scene, None);
+            let dir = signed_in_dir(&format!("remote_summary_{i}"));
+            let actual = run_child(TEST, &dir, &server, &[]);
+            let wanted = shown(expected.map(|(t, p)| (t.to_string(), p)));
+            expect!(bad, actual == wanted, "{case}: summary = {actual}, expected {wanted}");
+        }
+        finish(bad);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The app playr started: a batch file stands in for it. It loops, adding a line to
+    // `alive.txt` about every second, so its death shows as the file no longer growing; it
+    // ends on its own after a minute (or at `quit.txt`) should a test fail to close it.
+
+    #[cfg(windows)]
+    fn looping_app(dir: &Path) -> PathBuf {
+        let app = dir.join("looping-spotify.bat");
+        std::fs::write(
+            &app,
+            "@echo off\r\necho started>\"%~dp0started.txt\"\r\nset n=0\r\n:loop\r\nif exist \"%~dp0quit.txt\" exit /b 0\r\nset /a n+=1\r\n\
+             if %n% gtr 60 exit /b 0\r\necho tick>>\"%~dp0alive.txt\"\r\nping -n 2 127.0.0.1 >nul\r\ngoto loop\r\n",
+        )
+        .unwrap();
+        app
+    }
+
+    #[cfg(windows)]
+    fn alive_lines() -> usize {
+        std::fs::read_to_string(test_dir().join("alive.txt")).map_or(0, |t| t.lines().count())
+    }
+
+    /// Whether the stand-in adds a line within 5 s.
+    #[cfg(windows)]
+    fn stand_in_runs() -> bool {
+        let (before, started) = (alive_lines(), Instant::now());
+        while started.elapsed() < Duration::from_secs(5) {
+            if alive_lines() > before {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    }
+
+    /// Whether the stand-in adds no line for 2.5 s (it adds one about every second).
+    #[cfg(windows)]
+    fn stand_in_ended() -> bool {
+        let before = alive_lines();
+        std::thread::sleep(Duration::from_millis(2500));
+        alive_lines() == before
+    }
+
+    /// Starts the stand-in through `play`, as a pick with no app running does.
+    #[cfg(windows)]
+    fn play_starting_the_app(dir: &Path, app: &Path, scene: Scene, test: &str, name: &str) -> (String, Vec<(String, String)>) {
+        let server = spotify(scene, Some(dir.join("started.txt")));
+        let actual = run_child(test, dir, &server, &[(spotify_app::APP_ENV, app.to_str().unwrap())]);
+        std::fs::write(dir.join("quit.txt"), name).unwrap();
+        let log = server.log().into_iter().filter(|r| *r != get(DEVICES)).collect();
+        (actual, log)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_pick_in_playr_closes_the_spotify_app_playr_had_started() {
+        const TEST: &str = "here::a_pick_in_playr_closes_the_spotify_app_playr_had_started";
+        if child_writes(|| {
+            let played = play_track();
+            let started = spotify_app::started_by_playr();
+            let running = stand_in_runs();
+            let ctx = egui::Context::default();
+            let mut remote = Remote::default();
+            let first = tick_for(&mut remote, &ctx, plays("a"), STEP);
+            let card_before = card(&remote);
+            let switch = tick_for(&mut remote, &ctx, plays("b"), STEP);
+            shown((played, started, running, first, card_before, switch, card(&remote), spotify_app::started_by_playr(), stand_in_ended()))
+        }) {
+            return;
+        }
+        let dir = signed_in_dir("remote_closes");
+        let app = looping_app(&dir);
+
+        let (actual, log) = play_starting_the_app(&dir, &app, Scene { gone_when_paused: true, ..PLAYING_HERE }, TEST, "remote_closes");
+
+        let no_notes: Vec<(String, bool)> = vec![];
+        let expected = shown((ok(), true, true, no_notes, step(&[], ON).1, step(&[(CLOSED, true)], None).0, None::<(String, bool)>, false, true));
+        assert_eq!(actual, expected, "(play, started by playr, stand-in running, notes on a, card, notes on b, card, started by playr, stand-in ended)");
+        assert_eq!(log, [put(PLAY_ON_APP), get(PLAYER), get(PLAYER), put(PAUSE_HERE), get(PLAYER)]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stopping_the_app_playr_started_closes_it_even_when_the_pause_is_refused_and_only_once() {
+        const TEST: &str = "here::stopping_the_app_playr_started_closes_it_even_when_the_pause_is_refused_and_only_once";
+        if child_writes(|| {
+            let played = play_track();
+            let started = spotify_app::started_by_playr();
+            let running = stand_in_runs();
+            let first = spotify_app::stop_app(&joga(HOST, true));
+            let after_first = spotify_app::started_by_playr();
+            let ended = stand_in_ended();
+            shown((played, started, running, first, after_first, ended, spotify_app::stop_app(&joga(HOST, true))))
+        }) {
+            return;
+        }
+        let dir = signed_in_dir("stop_app_closes");
+        let app = looping_app(&dir);
+
+        let (actual, log) = play_starting_the_app(&dir, &app, Scene { pause: (404, ""), ..PLAYING_HERE }, TEST, "stop_app_closes");
+
+        let expected = shown((ok(), true, true, Ok::<_, String>(Stopped::Closed), false, true, Err::<Stopped, _>(NOT_READY.to_string())));
+        assert_eq!(actual, expected, "(play, started by playr, running, first stop, started after, ended, second stop)");
+        assert_eq!(log, [put(PLAY_ON_APP), put(PAUSE_HERE), put(PAUSE_HERE)]);
+    }
+
+    /// A stand-in that leaves `started.txt` and ends at once, as a Spotify quit from its tray.
+    #[cfg(windows)]
+    fn short_lived_app(dir: &Path) -> PathBuf {
+        let app = dir.join("short-lived-spotify.bat");
+        std::fs::write(&app, "@echo off\r\necho started>\"%~dp0started.txt\"\r\n").unwrap();
+        app
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_app_playr_started_that_has_ended_is_no_longer_playrs_and_a_stop_only_pauses() {
+        const TEST: &str = "here::an_app_playr_started_that_has_ended_is_no_longer_playrs_and_a_stop_only_pauses";
+        if child_writes(|| {
+            let played = play_track();
+            // The stand-in is a two-line batch file; it has long ended by then.
+            std::thread::sleep(Duration::from_millis(1500));
+            if std::env::var("PLAYR_TEST_ASK_FIRST").is_ok() {
+                let started = spotify_app::started_by_playr();
+                shown((played, started, spotify_app::stop_app(&joga(HOST, true))))
+            } else {
+                let stopped = spotify_app::stop_app(&joga(HOST, true));
+                shown((played, stopped, spotify_app::started_by_playr()))
+            }
+        }) {
+            return;
+        }
+        let cases: [(&str, bool, String); 2] = [
+            ("stopped first", false, shown((ok(), Ok::<_, String>(Stopped::Paused), false))),
+            ("asked first", true, shown((ok(), false, Ok::<_, String>(Stopped::Paused)))),
+        ];
+        let mut bad = Vec::new();
+        for (i, (case, ask_first, expected)) in cases.into_iter().enumerate() {
+            let dir = signed_in_dir(&format!("app_ended_{i}"));
+            let app = short_lived_app(&dir);
+            let server = spotify(PLAYING_HERE, Some(dir.join("started.txt")));
+            let env: Vec<(&str, &str)> = if ask_first { vec![("PLAYR_TEST_ASK_FIRST", "1")] } else { vec![] };
+            let mut all_env = vec![(spotify_app::APP_ENV, app.to_str().unwrap())];
+            all_env.extend(env);
+            let actual = run_child(TEST, &dir, &server, &all_env);
+            let log: Log = server.log().into_iter().filter(|r| *r != get(DEVICES)).collect();
+            expect!(bad, actual == expected, "{case}: {actual}, expected {expected}");
+            expect!(bad, log == [put(PLAY_ON_APP), put(PAUSE_HERE)], "{case}: requests {log:?}");
+        }
+        finish(bad);
     }
 }
 

@@ -68,6 +68,7 @@ pub struct App {
     bitrate_shown: Option<bitrate::Display>,
     browser: Browser,
     spotify: SpotifyBrowser,
+    spotify_now: crate::spotify_remote::Remote,
     netflix: NetflixBrowser,
     library: Library,
     library_window: LibraryWindow,
@@ -126,6 +127,7 @@ impl App {
             bitrate_shown: None,
             browser: Browser::default(),
             spotify: SpotifyBrowser::default(),
+            spotify_now: crate::spotify_remote::Remote::default(),
             netflix: NetflixBrowser::default(),
             library: crate::library::default_path().map_or_else(Library::in_memory, |p| Library::open(&p)),
             library_window: LibraryWindow::default(),
@@ -464,6 +466,12 @@ impl App {
                     renderer.lock().unwrap().paint(painter.gl());
                 })),
             });
+        } else if status.state == State::Idle
+            && let Some((playback, position)) = self.spotify_now.shown()
+        {
+            if let Some(cmd) = crate::ui_spotify_now::card(ui, rect, playback, position) {
+                self.spotify_now.command(ui.ctx(), cmd);
+            }
         } else {
             let (headline, detail) = match status.state {
                 State::Idle => ("playr".to_string(), "Drop a file here, press O to open one, or U for a URL".to_string()),
@@ -1169,6 +1177,7 @@ impl eframe::App for App {
         }
         if native.stop_here {
             self.player.stop();
+            self.spotify_now.check_soon();
         }
         if let Some(url) = native.play_here {
             self.player.open(url);
@@ -1176,6 +1185,14 @@ impl eframe::App for App {
         if let Some(note) = native.note {
             self.show_osd(note);
         }
+        let native_on = self.spotify.native && crate::spotify_app::signed_in();
+        if let Some(cmd) = self.spotify.take_command() {
+            self.spotify_now.command(&ctx, cmd);
+        }
+        if let Some(note) = self.spotify_now.tick(&ctx, &status.source, playing, native_on) {
+            self.show_osd(note);
+        }
+        self.spotify.set_now_playing(self.spotify_now.summary());
         if let Some(target) = self.library_window.show(&ctx, &mut self.library, &status.source) {
             self.player.open(target);
         }

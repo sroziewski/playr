@@ -16,7 +16,8 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Key, RichText, S
 use crate::browse::{self, Arrival, Back, RequestOf};
 use crate::cookies::CookieJar;
 use crate::media::format_time;
-use crate::spotify_app::{self, Control, Link};
+use crate::spotify_app::{self, Link};
+use crate::spotify_remote::Cmd;
 use crate::spotify_audio::{self, SignIn};
 use crate::spotify_browse::{self, Channel, Filter, Item, Kind, Listing, Nav, Query, Recent};
 use crate::ui_thumbs::{Thumb, Thumbs};
@@ -39,14 +40,6 @@ pub struct NativeOutcome {
     /// The tick changed: remember it.
     pub native_set: Option<bool>,
 }
-
-/// Said when playr starts playing something itself while a pick plays in the Spotify app.
-pub const PAUSED: &str = "Paused the Spotify app";
-
-/// How often the Spotify app is asked what it plays while the window shows it.
-const NOW_PLAYING_EVERY: Duration = Duration::from_secs(5);
-
-type NowPlaying = Result<Option<(String, bool)>, String>;
 
 /// What a finished native job means for the app: the Spotify app plays (stop playr), or it
 /// could not (play `url` here, saying why).
@@ -88,15 +81,14 @@ pub struct SpotifyBrowser {
     pub native: bool,
     native_set: Option<bool>,
     native_job: Option<NativeJob>,
-    /// A pick plays in the Spotify app: the next thing playr itself plays pauses it. Holds
-    /// what playr played when the app started (still shown until playr's stop lands).
-    native_playing: Option<String>,
     pending_note: Option<String>,
     native_note: Option<String>,
     native_abort: Arc<AtomicBool>,
+    /// What the Spotify app on this computer plays ("Title — artists", playing), as the app's
+    /// [`crate::spotify_remote::Remote`] last read it.
     now_playing: Option<(String, bool)>,
-    now_playing_rx: Option<Receiver<NowPlaying>>,
-    now_playing_at: Option<Instant>,
+    /// A player button pressed here, for the app to run through its `Remote`.
+    wanted: Option<Cmd>,
 }
 
 impl Default for SpotifyBrowser {
@@ -117,13 +109,11 @@ impl Default for SpotifyBrowser {
             native: false,
             native_set: None,
             native_job: None,
-            native_playing: None,
             pending_note: None,
             native_note: None,
             native_abort: Arc::new(AtomicBool::new(false)),
             now_playing: None,
-            now_playing_rx: None,
-            now_playing_at: None,
+            wanted: None,
         }
     }
 }
@@ -317,11 +307,7 @@ impl SpotifyBrowser {
             match job.rx.try_recv() {
                 Ok(result) => {
                     let done = native_outcome(result, &job.url);
-                    if done.stop_here {
-                        self.native_playing = Some(playing.to_string());
-                    }
                     self.native_note = done.note.clone();
-                    self.now_playing_at = None;
                     self.native_job = None;
                     out = NativeOutcome { native_set: out.native_set, ..done };
                 }
@@ -329,56 +315,17 @@ impl SpotifyBrowser {
                 Err(TryRecvError::Disconnected) => self.native_job = None,
             }
         }
-        if let Some(left) = &mut self.native_playing {
-            if playing.is_empty() {
-                left.clear();
-            } else if playing != left {
-                self.native_playing = None;
-                std::thread::spawn(|| spotify_app::control(Control::Pause));
-                self.now_playing = None;
-                out.note = Some(PAUSED.into());
-            }
-        }
-        if let Some(rx) = &self.now_playing_rx
-            && let Ok(answer) = rx.try_recv()
-        {
-            self.now_playing_rx = None;
-            match answer {
-                Ok(now) => self.now_playing = now,
-                Err(e) => self.native_note = Some(e),
-            }
-        }
         out
     }
 
-    fn ask_now_playing(&mut self, ctx: &egui::Context) {
-        if self.now_playing_rx.is_some() || self.now_playing_at.is_some_and(|t| t.elapsed() < NOW_PLAYING_EVERY) {
-            return;
-        }
-        self.now_playing_at = Some(Instant::now());
-        let (tx, rx) = channel();
-        let repaint = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(spotify_app::now_playing());
-            repaint.request_repaint();
-        });
-        self.now_playing_rx = Some(rx);
-        ctx.request_repaint_after(NOW_PLAYING_EVERY);
+    /// What the Spotify app plays, for the window's line (from the app's `Remote`).
+    pub fn set_now_playing(&mut self, now: Option<(String, bool)>) {
+        self.now_playing = now;
     }
 
-    fn send_control(&mut self, ctx: &egui::Context, c: Control) {
-        let (tx, rx) = channel();
-        let repaint = ctx.clone();
-        std::thread::spawn(move || {
-            let result = spotify_app::control(c).and_then(|()| {
-                std::thread::sleep(Duration::from_millis(400));
-                spotify_app::now_playing()
-            });
-            let _ = tx.send(result);
-            repaint.request_repaint();
-        });
-        self.now_playing_rx = Some(rx);
-        self.now_playing_at = Some(Instant::now());
+    /// A player button pressed in the window since the last call.
+    pub fn take_command(&mut self) -> Option<Cmd> {
+        self.wanted.take()
     }
 
     fn sign_in_native(ctx: &egui::Context) {
@@ -416,22 +363,23 @@ impl SpotifyBrowser {
                 }
             }
             Link::SignedIn => {
-                self.ask_now_playing(&ctx);
-                if ui.small_button("⏮").on_hover_text("Previous").clicked() {
-                    self.send_control(&ctx, Control::Previous);
+                match self.now_playing.clone() {
+                    Some((what, playing)) => {
+                        if ui.small_button("⏮").on_hover_text("Previous").clicked() {
+                            self.wanted = Some(Cmd::Previous);
+                        }
+                        if ui.small_button(if playing { "⏸" } else { "▶" }).clicked() {
+                            self.wanted = Some(Cmd::PlayPause);
+                        }
+                        if ui.small_button("⏭").on_hover_text("Next").clicked() {
+                            self.wanted = Some(Cmd::Next);
+                        }
+                        ui.weak(format!("Spotify app: {what}"));
+                    }
+                    None => {
+                        ui.weak("Songs play in the Spotify app.");
+                    }
                 }
-                let playing = self.now_playing.as_ref().is_some_and(|(_, p)| *p);
-                let (label, c) = if playing { ("⏸", Control::Pause) } else { ("▶", Control::Resume) };
-                if ui.small_button(label).clicked() {
-                    self.send_control(&ctx, c);
-                }
-                if ui.small_button("⏭").on_hover_text("Next").clicked() {
-                    self.send_control(&ctx, Control::Next);
-                }
-                match &self.now_playing {
-                    Some((what, _)) => ui.weak(format!("Spotify app: {what}")),
-                    None => ui.weak("Songs play in the Spotify app."),
-                };
                 if let Some(note) = &self.native_note {
                     ui.weak(format!("({note})"));
                 }
