@@ -2311,6 +2311,40 @@ fn youtube_taking_the_server_for_a_bot_is_told_as_that() {
 const BOT_WITHOUT_COOKIES: &str = "YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server";
 const BOT_WITH_COOKIES: &str = "YouTube refuses your server: the cookies file in the Via server window no longer works there. Export a fresh one from your browser, or untick Via server";
 
+#[test]
+fn a_cookies_file_that_cannot_be_used_is_told_as_that_once_youtube_refuses() {
+    if !in_child("a_cookies_file_that_cannot_be_used_is_told_as_that_once_youtube_refuses") {
+        return;
+    }
+    let (_server, origin) = radio();
+    let dir = test_dir();
+    let bot = "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies";
+    let gone = dir.join("gone.txt");
+    let other = PathBuf::from(cookie_file(&dir.join("other.txt"), &cookie_line("bank.invalid", "n", "synthetic")));
+    let good = PathBuf::from(cookie_file(&dir.join("good.txt"), &cookie_line("youtube.com", "n", "synthetic")));
+    via::turn_on(server_at(HOST)).unwrap();
+    let mut bad = Vec::new();
+    let unusable = "the cookies file in the Via server window cannot be used";
+    // (the file, what yt-dlp says, what the user must be told, whether the file is named)
+    let cases = [
+        (None, bot, BOT_WITHOUT_COOKIES, false),
+        (Some(&gone), bot, unusable, true),
+        (Some(&other), bot, unusable, true),
+        (Some(&good), bot, BOT_WITH_COOKIES, false),
+        (Some(&gone), "ERROR: [youtube] abc: Video unavailable", "Video unavailable", false),
+    ];
+    for (i, (file, says, told, named)) in cases.into_iter().enumerate() {
+        script("tunnel", origin, Some(says));
+        via::set_cookies(file.cloned());
+        let (_, error) = play(&format!("https://www.youtube.com/watch?v=aB3_-x9Zq{i}Y"));
+        let error = error.unwrap_or_default();
+        expect!(bad, error.contains(told), "case {i}: {error}");
+        expect!(bad, error.contains(unusable) == named, "case {i}: {error}");
+        expect!(bad, !named || error.contains(&file.unwrap().display().to_string()), "case {i}: {error}");
+    }
+    finish(bad);
+}
+
 fn script_error_bytes(origin: u16, error: &[u8]) {
     std::fs::write(bin().join("fake.json"), json!({ "ssh": "tunnel", "origin": origin, "error bytes": error }).to_string()).unwrap();
 }

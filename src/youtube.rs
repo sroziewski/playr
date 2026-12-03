@@ -582,6 +582,9 @@ pub fn ytdlp_command_args<'a>(args: &[&'a str]) -> Vec<&'a str> {
     YTDLP_BASE_ARGS.iter().copied().chain(args.iter().copied()).collect()
 }
 
+/// YouTube refuses the user's server, which asked without cookies.
+pub const NO_COOKIES_VIA: &str = "YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server";
+
 /// Runs yt-dlp without a console window, giving up after `timeout` or when `abort` is set.
 /// Returns its standard output, or its last error line when it fails.
 pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &AtomicBool) -> Result<String, String> {
@@ -639,7 +642,7 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
             return Err(if args.contains(&"--cookies") {
                 "YouTube refuses your server: the cookies file in the Via server window no longer works there. Export a fresh one from your browser, or untick Via server".into()
             } else {
-                "YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server".into()
+                NO_COOKIES_VIA.into()
             });
         }
         Err(line.map_or_else(|| format!("yt-dlp failed ({status})"), |l| l.trim().trim_start_matches("ERROR: ").to_string()))

@@ -970,9 +970,31 @@ fn open_page(shared: &Arc<Shared>, url: &str, choice: Option<&Choice>, abort: &A
 
 fn ytdlp_cookies(shared: &Shared) -> Option<PathBuf> {
     if crate::via::is_on() {
-        return cookies::ytdlp_via_copy(&cookies::load(&crate::via::cookies()?).ok()?);
+        return via_cookies().ok()?;
     }
     cookies::ytdlp_copy(&*shared.cookie_jar()?)
+}
+
+/// The copy of the cookies set up for via, or why that file cannot be used.
+fn via_cookies() -> Result<Option<PathBuf>, String> {
+    let Some(path) = crate::via::cookies() else { return Ok(None) };
+    let jar = cookies::load(&path)?;
+    // Before the check: it also removes an older copy when there are none.
+    let copy = cookies::ytdlp_via_copy(&jar);
+    if jar.for_sites(&["youtube.com", "google.com"]).cookies.is_empty() {
+        return Err(format!("{} has no YouTube or Google cookies", path.display()));
+    }
+    copy.map(Some).ok_or_else(|| "playr cannot write its copy of it".into())
+}
+
+/// Many videos need no cookies, so an unusable cookies file matters only once YouTube refuses.
+fn with_cookies_problem(error: String) -> String {
+    match via_cookies() {
+        Err(why) if error == youtube::NO_COOKIES_VIA => format!(
+            "YouTube refuses your server: it asks it to sign in, and the cookies file in the Via server window cannot be used ({why}). Choose another there, or untick Via server"
+        ),
+        _ => error,
+    }
 }
 
 fn resolve_youtube(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> Result<Arc<Video>, String> {
@@ -986,7 +1008,7 @@ fn resolve_youtube(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> 
         return Ok(video.clone());
     }
     let progress = |message: &str| shared.update_status(|st| st.title = message.to_string());
-    let video = Arc::new(youtube::resolve(url, ytdlp_cookies(shared).as_deref(), abort, &progress)?);
+    let video = Arc::new(youtube::resolve(url, ytdlp_cookies(shared).as_deref(), abort, &progress).map_err(with_cookies_problem)?);
     if crate::via::route() != route {
         return Err(crate::via::SWITCHED.into());
     }
