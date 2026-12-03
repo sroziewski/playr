@@ -20,7 +20,7 @@ use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_MP2, COD
 use symphonia::core::units::{Duration as Frames, Timestamp};
 
 use crate::avi::{MpaFramer, mpa_frame_info};
-use crate::dash::{MergedDemuxer, agent_with};
+use crate::dash::MergedDemuxer;
 use crate::demux::{Demuxer, SymDemuxer};
 use crate::media::{AudioPacket, AudioTrack, MediaInfo, Packet, VideoCodec, VideoTrack};
 use crate::ts::{self, AdtsFramer, StreamKind, TsDemux};
@@ -35,10 +35,16 @@ const SEGMENT_LIMIT: u64 = 64 << 20;
 const KEY_LIMIT: u64 = 1024;
 /// Segments fetched ahead of the one being played.
 const PREFETCH: usize = 2;
+/// The same over the user's server, whose speed varies a lot.
+const PREFETCH_VIA: usize = 4;
 /// Recently fetched segments kept, so that seeking back to one (which the player does right
 /// after scanning for a keyframe) does not download it again; at most this many bytes of them.
 const CACHED_SEGMENTS: usize = 4;
 const CACHE_BYTES: usize = 48 << 20;
+/// With more fetched ahead, the one being played must still be among those kept: besides it
+/// and those waiting, one more has been fetched that waits for room.
+const CACHED_SEGMENTS_VIA: usize = PREFETCH_VIA + 2;
+const CACHE_BYTES_VIA: usize = 96 << 20;
 /// A segment body that delivers nothing for this long is given up (and retried).
 const BODY_STALL: Duration = Duration::from_secs(30);
 const ATTEMPTS: u32 = 3;
@@ -457,7 +463,7 @@ fn fetch_from(
         Location::Url(url) => {
             crate::via::ensure_for(url, &AtomicBool::new(false))?;
             let resp = crate::privacy::fetch(url, |a| {
-                let mut req = agent_with(a.https_only).get(&a.url);
+                let mut req = crate::dash::agent_for(a).get(&a.url);
                 for (name, value) in headers {
                     req = req.header(name.as_str(), value.as_str());
                 }
@@ -550,6 +556,8 @@ struct Fetcher {
     unencrypted: Arc<AtomicBool>,
     cache: Cache,
     tx: SyncSender<Result<Fetched, String>>,
+    /// How many segments fit into `tx`.
+    ahead: usize,
     key: Option<(Location, [u8; 16])>,
     init: Option<(Arc<InitSection>, Arc<[u8]>)>,
 }
@@ -641,8 +649,12 @@ impl Fetcher {
                 });
                 let mut cache = self.cache.lock().unwrap();
                 cache.push_back((segment.sequence, data.clone()));
-                while cache.len() > CACHED_SEGMENTS
-                    || cache.len() > 1 && cache.iter().map(|(_, d)| d.len()).sum::<usize>() > CACHE_BYTES
+                let (segments, bytes) = match self.ahead {
+                    PREFETCH_VIA => (CACHED_SEGMENTS_VIA, CACHE_BYTES_VIA),
+                    _ => (CACHED_SEGMENTS, CACHE_BYTES),
+                };
+                while cache.len() > segments
+                    || cache.len() > 1 && cache.iter().map(|(_, d)| d.len()).sum::<usize>() > bytes
                 {
                     cache.pop_front();
                 }
@@ -1270,7 +1282,11 @@ fn spawn(
     cache: &Cache,
     unencrypted: &Arc<AtomicBool>,
 ) -> Receiver<Result<Fetched, String>> {
-    let (tx, rx) = sync_channel(PREFETCH);
+    let ahead = match source {
+        Source::Recorded(_) if crate::via::is_on() => PREFETCH_VIA,
+        _ => PREFETCH,
+    };
+    let (tx, rx) = sync_channel(ahead);
     let fetcher = Fetcher {
         headers: headers.to_vec(),
         abort: abort.clone(),
@@ -1278,6 +1294,7 @@ fn spawn(
         unencrypted: unencrypted.clone(),
         cache: cache.clone(),
         tx,
+        ahead,
         key: None,
         init: None,
     };

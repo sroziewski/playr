@@ -22,7 +22,7 @@ use common::{finish, fixture_bytes};
 use playr::player::{Player, State, Status};
 use playr::demux::{Demuxer, SoundOnly};
 use playr::media::{MediaInfo, Packet};
-use playr::sites::{Format, Page, SOUND_ONLY_ID, is_html, is_pornhub_url, parse_page, unplayable_reason};
+use playr::sites::{Format, Page, SOUND_ONLY_ID, has_direct_links, is_html, is_pornhub_url, page_by_links, parse_direct_links, parse_page, unplayable_reason};
 use playr::youtube::Choice;
 use serde_json::{Value, json};
 
@@ -369,6 +369,193 @@ fn the_sound_of_a_page_is_its_hls_sound_stream_or_else_its_smallest_format() {
     }
     finish(bad);
     assert_eq!(SOUND_ONLY_ID, "sound");
+}
+
+#[test]
+fn only_the_two_sites_own_hosts_have_direct_links() {
+    let cases = [
+        ("https://www.xnxx.com/video-abc/a_title", true),
+        ("https://xnxx.com/video-abc", true),
+        ("http://www.xvideos.com/video1/a", true),
+        ("https://pl.xvideos.com", true),
+        ("HTTPS://WWW.XNXX.COM/video-abc", true),
+        ("  https://www.xnxx.com/video-abc \n", true),
+        ("https://www.xnxx.com:443/video-abc", true),
+        ("https://viewer:pw@www.xnxx.com/video-abc", true),
+        ("https://www.xnxx.com?x=1", true),
+        ("https://notxnxx.com/video-abc", false),
+        ("https://not-xvideos.com/video1", false),
+        ("https://xnxx.com.evil.org/video-abc", false),
+        ("https://xnxx.com@evil.org/video-abc", false),
+        ("https://xnxx.community/video-abc", false),
+        ("https://www.xnxx.org/video-abc", false),
+        ("https://evil.org/https://www.xnxx.com/", false),
+        ("https://evil.org?u=www.xnxx.com", false),
+        ("https://evil.org#@xnxx.com", false),
+        ("https://evil.org/@xnxx.com", false),
+        ("https://.com/xnxx.com", false),
+        ("www.xnxx.com/video-abc", false),
+        ("xnxx.com", false),
+        ("https://", false),
+        ("", false),
+    ];
+    let mut bad = Vec::new();
+    for (url, expected) in cases {
+        expect!(bad, has_direct_links(url) == expected, "has_direct_links({url:?}) = {}", !expected);
+    }
+    finish(bad);
+}
+
+const PAGE: &str = "https://www.xnxx.com/video-abc/a_title";
+
+fn links(html: &str) -> Vec<(Option<u32>, String)> {
+    parse_direct_links(html, PAGE).formats.into_iter().map(|f| (f.height, f.url)).collect()
+}
+
+#[test]
+fn a_pages_direct_links_become_its_formats_worst_first() {
+    let html = r#"<html><head><meta property="og:title" content=" A &amp; B &quot;C&quot; it&#039;s ">
+        <meta property="og:duration" content="151"></head><body>
+        <a href="https://cdn.example/x/video_720p.mp4?e=1&amp;h=abc">high</a>
+        <script>setLow('https://cdn.example/y/video_240p.mp4?e=2'); setHigh("https://cdn2.example/video_360p.mp4")</script>"#;
+    let expected = |height: u32, url: &str| Format {
+        id: format!("{height}p"),
+        url: url.into(),
+        ext: Some("mp4".into()),
+        width: None,
+        height: Some(height),
+        tbr: None,
+        hls: false,
+        audio: None,
+    };
+    assert_eq!(
+        parse_direct_links(html, &format!(" {PAGE}\n")),
+        Page {
+            site: "www.xnxx.com".into(),
+            title: "A & B \"C\" it's".into(),
+            duration: Some(151.0),
+            headers: vec![("Referer".into(), PAGE.into())],
+            formats: vec![
+                expected(240, "https://cdn.example/y/video_240p.mp4?e=2"),
+                expected(360, "https://cdn2.example/video_360p.mp4"),
+                expected(720, "https://cdn.example/x/video_720p.mp4?e=1&h=abc"),
+            ],
+            only_unplayable: false,
+        }
+    );
+}
+
+#[test]
+fn only_whole_https_links_to_the_files_count_and_each_height_once() {
+    let cases: Vec<(&str, &str, Vec<(Option<u32>, &str)>)> = vec![
+        ("nothing", "", vec![]),
+        ("no links", "<html><body><video></video></body></html>", vec![]),
+        ("http", r#"<a href="http://cdn.example/video_360p.mp4">"#, vec![]),
+        ("relative", r#"<a href="/video_360p.mp4">"#, vec![]),
+        ("another scheme", r#"<a href="file:///video_360p.mp4">"#, vec![]),
+        ("not at the start of the text", r#""see https://cdn.example/video_360p.mp4""#, vec![]),
+        ("unquoted", "<a href=https://cdn.example/video_360p.mp4>", vec![]),
+        ("no height", r#""https://cdn.example/video_p.mp4""#, vec![]),
+        ("height zero", r#""https://cdn.example/video_0p.mp4""#, vec![]),
+        ("height below zero", r#""https://cdn.example/video_-360p.mp4""#, vec![]),
+        ("height too big", r#""https://cdn.example/video_4294967296p.mp4""#, vec![]),
+        ("height in words", r#""https://cdn.example/video_highp.mp4""#, vec![]),
+        ("another kind of file", r#""https://cdn.example/video_360p.webm""#, vec![]),
+        ("an open quote", r#"x="https://cdn.example/video_360p.mp4"#, vec![(Some(360), "https://cdn.example/video_360p.mp4")]),
+        (
+            "the same height twice",
+            r#""https://one.example/video_360p.mp4" 'https://two.example/video_360p.mp4'"#,
+            vec![(Some(360), "https://one.example/video_360p.mp4")],
+        ),
+        (
+            "a letter of more than one byte beside it",
+            "ż\"https://cdn.example/ż/video_480p.mp4\"ż",
+            vec![(Some(480), "https://cdn.example/ż/video_480p.mp4")],
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (case, html, expected) in cases {
+        let expected: Vec<(Option<u32>, String)> = expected.into_iter().map(|(h, u)| (h, u.to_string())).collect();
+        expect!(bad, links(html) == expected, "{case}: {:?}", links(html));
+    }
+    finish(bad);
+}
+
+/// The thumbnail of a video is named after it.
+#[test]
+fn a_link_to_something_else_named_after_the_video_is_no_video() {
+    assert_eq!(links(r#""https://cdn.example/video_360p.mp4.jpg""#), vec![]);
+}
+
+#[test]
+fn a_page_without_a_title_or_a_length_still_has_its_links() {
+    // (the page's head, the title, the length)
+    let cases = [
+        ("", "Video", None),
+        (r#"<meta property="og:title" content="  ">"#, "Video", None),
+        (r#"<meta property="og:title""#, "Video", None),
+        (r#"<meta property="og:title" content="Only a title">"#, "Only a title", None),
+        (r#"<meta property="og:title" itemprop="name" content="A part between">"#, "A part between", None),
+        // Without a content of its own, or with it first, another tag's is not taken for it.
+        (r#"<meta property="og:title"><meta property="og:duration" content="77">"#, "Video", Some(77.0)),
+        (r#"<meta content="First" property="og:title"><meta name="x" content="88">"#, "Video", None),
+        (r#"<meta property="og:duration"><meta name="x" content="99">"#, "Video", None),
+        (r#"<meta property="og:title" content="Zażółć ">"#, "Zażółć", None),
+        (r#"<meta property="og:duration" content="12.5">"#, "Video", Some(12.5)),
+        (r#"<meta property="og:duration" content="0">"#, "Video", None),
+        (r#"<meta property="og:duration" content="-3">"#, "Video", None),
+        (r#"<meta property="og:duration" content="2 min">"#, "Video", None),
+        (r#"<meta property="og:duration" content="NaN">"#, "Video", None),
+    ];
+    let mut bad = Vec::new();
+    for (head, title, duration) in cases {
+        let page = parse_direct_links(&format!(r#""https://cdn.example/video_360p.mp4"{head}"#), PAGE);
+        expect!(bad, (page.title.as_str(), page.duration, page.formats.len()) == (title, duration, 1), "{head}: {page:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn a_page_with_links_is_played_by_them_and_the_failure_of_yt_dlp_is_forgotten() {
+    let html = r#"<meta property="og:title" content="A test clip"><meta property="og:duration" content="61">
+        <a href="https://cdn.invalid/video_360p.mp4?e=1&amp;h=2"><a href="https://cdn.invalid/video_240p.mp4">"#;
+
+    let page = page_by_links("yt-dlp failed".into(), Ok(html.into()), PAGE).expect("the page has links");
+
+    assert_eq!((page.site.as_str(), page.title.as_str(), page.duration), ("www.xnxx.com", "A test clip", Some(61.0)));
+    assert_eq!(page.headers, [("Referer".to_string(), PAGE.to_string())]);
+    let formats: Vec<(&str, &str)> = page.formats.iter().map(|f| (f.id.as_str(), f.url.as_str())).collect();
+    assert_eq!(formats, [("240p", "https://cdn.invalid/video_240p.mp4"), ("360p", "https://cdn.invalid/video_360p.mp4?e=1&h=2")]);
+    assert_eq!(unplayable_reason(&page), None);
+}
+
+#[test]
+fn a_page_without_links_or_not_fetched_fails_as_yt_dlp_did() {
+    let cases = [
+        ("nothing in it", Ok("")),
+        ("a title and no links", Ok(r#"<meta property="og:title" content="A test clip"><video></video>"#)),
+        ("only links that do not count", Ok(r#""http://cdn.invalid/video_360p.mp4" "https://cdn.invalid/video_360p.mp4.jpg""#)),
+        ("not fetched", Err("cannot download the page")),
+        // Were it read as a page, this would have a link.
+        ("not fetched, with a link in the error", Err(r#""https://cdn.invalid/video_360p.mp4""#)),
+    ];
+    let mut bad = Vec::new();
+    for (case, html) in cases {
+        let html = html.map(str::to_string).map_err(str::to_string);
+        let actual = page_by_links("[generic] refused by the test".into(), html, PAGE);
+        expect!(bad, actual == Err("[generic] refused by the test".to_string()), "{case}: {actual:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn an_endless_length_is_no_length() {
+    let mut bad = Vec::new();
+    for length in ["inf", "infinity", "1e999"] {
+        let duration = parse_direct_links(&format!(r#"<meta property="og:duration" content="{length}">"#), PAGE).duration;
+        expect!(bad, duration.is_none(), "{length}: {duration:?}");
+    }
+    finish(bad);
 }
 
 #[test]

@@ -61,7 +61,19 @@ pub struct Attempt {
 
 /// The ways to fetch `url`, in order, under the current setting.
 pub fn attempts(url: &str) -> Vec<Attempt> {
-    attempts_with(url, https_only() && !crate::radio::is_plain(url))
+    if crate::radio::is_plain(url) { vec![exempt(url)] } else { attempts_with(url, https_only()) }
+}
+
+/// The one way to play a station known to have no https: at once, as asking for https first
+/// can take long to fail.
+fn exempt(url: &str) -> Attempt {
+    Attempt { url: url.trim().to_string(), https_only: false }
+}
+
+/// Whether redirects are to be followed for `attempt`. Not from a station that may be played
+/// unencrypted despite the setting: that holds for its own address alone.
+pub fn follows_redirects(attempt: &Attempt) -> bool {
+    attempt.https_only || !https_only() || !crate::radio::is_plain(&attempt.url)
 }
 
 pub fn attempts_with(url: &str, strict: bool) -> Vec<Attempt> {
@@ -93,8 +105,9 @@ pub fn refused(url: &str, why: &str) -> String {
 /// encrypted-only setting, the error says so.
 pub fn fetch<T>(url: &str, mut fetch: impl FnMut(&Attempt) -> Result<T, String>) -> Result<T, String> {
     let strict = https_only() && !crate::radio::is_plain(url);
+    let attempts = attempts(url);
     let mut first_error = None;
-    for attempt in attempts_with(url, strict) {
+    for attempt in attempts {
         match fetch(&attempt) {
             Ok(value) => return Ok(value),
             Err(e) => {

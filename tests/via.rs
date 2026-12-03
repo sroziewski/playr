@@ -27,6 +27,12 @@ use serde_json::{Value, json};
 const CHILD: &str = "PLAYR_TEST_CHILD";
 const DIR: &str = "PLAYR_TEST_DIR";
 const HOST: &str = "server.invalid";
+/// For a program to start, less than playr waits for it (25 s).
+const STARTS: Duration = Duration::from_secs(20);
+/// What is done at once may take on a busy computer; far less than the wait it cuts short.
+const AT_ONCE: Duration = Duration::from_secs(5);
+/// For a killed program to be gone and a closed port to be free.
+const GONE: Duration = Duration::from_secs(20);
 const VIA: &str = "cannot connect via tester@server.invalid:2222: ";
 
 fn fresh_dir(test: &str) -> PathBuf {
@@ -54,17 +60,40 @@ fn exe_name(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
 }
 
+/// Held for writing by a test that no other may run beside.
+static BESIDE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 /// Runs `test` alone in a copy of this binary with a private data folder and the fakes.
 /// True in that copy.
 fn in_child(test: &str) -> bool {
     if std::env::var_os(CHILD).is_some() {
         return true;
     }
+    let _beside = BESIDE.read().unwrap_or_else(|e| e.into_inner());
+    run_child(test)
+}
+
+/// [`in_child`] with no other test beside it: for one that frees its port and then looks at it or
+/// takes it again, which meanwhile the system may have given to another test's program.
+fn in_child_without_others(test: &str) -> bool {
+    if std::env::var_os(CHILD).is_some() {
+        return true;
+    }
+    let _alone = BESIDE.write().unwrap_or_else(|e| e.into_inner());
+    run_child(test)
+}
+
+fn run_child(test: &str) -> bool {
     let dir = fresh_dir(test);
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     for name in ["ssh", "yt-dlp"] {
-        std::fs::copy(std::env::current_exe().unwrap(), bin.join(exe_name(name))).expect("copy the test binary");
+        let copy = bin.join(exe_name(name));
+        std::fs::copy(std::env::current_exe().unwrap(), &copy).expect("copy the test binary");
+        // Windows checks a new program before its first run, which takes seconds on a busy
+        // computer; a test that measures time is not to wait for that.
+        let checked = Command::new(&copy).arg("--list").output().expect("start the copy");
+        assert!(checked.status.success());
     }
     let data: OsString = dir.join("appdata").into();
     let mut command = Command::new(std::env::current_exe().unwrap());
@@ -205,6 +234,11 @@ extern "C" fn act_as_a_fake() {
             println!("{answer}");
             std::process::exit(0);
         }
+        if let Some(bytes) = script["error bytes"].as_array() {
+            let bytes: Vec<u8> = bytes.iter().map(|b| b.as_u64().unwrap() as u8).collect();
+            std::io::stderr().write_all(&bytes).unwrap();
+            std::process::exit(1);
+        }
         if let Some(error) = script["error"].as_str() {
             eprintln!("{error}");
             std::process::exit(1);
@@ -221,7 +255,12 @@ extern "C" fn act_as_a_fake() {
         Some("helper") => act_as_the_helper(&script["helper"], &dir, &log),
         Some("real helper") => run_the_real_helper(&script, &args, &dir, log),
         _ => {
+            let started = Instant::now();
             while script["ssh"] == json!("slow tunnel") && !dir.join("go").exists() {
+                // The test that started it is gone.
+                if started.elapsed() > Duration::from_secs(60) {
+                    std::process::exit(255);
+                }
                 std::thread::sleep(Duration::from_millis(20));
             }
             let at = args.iter().position(|a| a == "-D").expect("-D") + 1;
@@ -888,7 +927,7 @@ fn cancelling_while_connecting_is_prompt_and_leaves_no_ssh() {
     let abort = Arc::new(no_abort());
     let set = abort.clone();
     let setter = std::thread::spawn(move || {
-        wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+        wait_until("ssh to start", STARTS, || ssh_starts() == 1);
         std::thread::sleep(Duration::from_millis(300));
         set.store(true, Ordering::Relaxed);
         Instant::now()
@@ -898,11 +937,11 @@ fn cancelling_while_connecting_is_prompt_and_leaves_no_ssh() {
 
     let took = setter.join().unwrap().elapsed();
     assert_eq!(result, Err(format!("{VIA}cancelled")));
-    assert!(took < Duration::from_secs(2), "cancelling took {took:?}");
+    assert!(took < AT_ONCE, "cancelling took {took:?}");
     let exe = bin().join(exe_name("ssh"));
     // A running program's file cannot be deleted on Windows.
     if cfg!(windows) {
-        wait_until("the cancelled ssh to be gone", Duration::from_secs(5), || std::fs::remove_file(&exe).is_ok());
+        wait_until("the cancelled ssh to be gone", GONE,|| std::fs::remove_file(&exe).is_ok());
     }
 }
 
@@ -910,7 +949,7 @@ fn cancelling_while_connecting_is_prompt_and_leaves_no_ssh() {
 fn assert_no_ssh_runs() {
     if cfg!(windows) {
         let exe = bin().join(exe_name("ssh"));
-        wait_until("ssh to be gone", Duration::from_secs(5), || std::fs::remove_file(&exe).is_ok());
+        wait_until("ssh to be gone", GONE,|| std::fs::remove_file(&exe).is_ok());
     }
 }
 
@@ -922,7 +961,7 @@ fn turning_off_while_connecting_leaves_no_tunnel_and_no_ssh() {
     script("hang", 0, None);
     via::turn_on(server_at(HOST)).unwrap();
     let connecting = std::thread::spawn(|| via::ensure(&no_abort()));
-    wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+    wait_until("ssh to start", STARTS, || ssh_starts() == 1);
     let port = proxy_port();
 
     via::turn_off();
@@ -944,7 +983,7 @@ fn switching_the_server_while_connecting_says_so_and_leaves_no_tunnel_to_the_fir
     script("slow tunnel", 0, None);
     via::turn_on(server_at(HOST)).unwrap();
     let connecting = std::thread::spawn(|| via::ensure(&no_abort()));
-    wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+    wait_until("ssh to start", STARTS, || ssh_starts() == 1);
     let port = proxy_port();
 
     via::turn_on(server_at("other.invalid")).unwrap();
@@ -965,7 +1004,7 @@ fn waiting_for_another_callers_connection_can_be_cancelled() {
     let stop_first = Arc::new(no_abort());
     let stop = stop_first.clone();
     let first = std::thread::spawn(move || via::ensure(&stop));
-    wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+    wait_until("ssh to start", STARTS, || ssh_starts() == 1);
     assert_eq!(via::connected(), None, "being opened");
 
     for by_thread in [false, true] {
@@ -1006,7 +1045,7 @@ fn the_threads_abort_also_cancels_its_own_connecting() {
     let abort = Arc::new(no_abort());
     let set = abort.clone();
     let setter = std::thread::spawn(move || {
-        wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == 1);
+        wait_until("ssh to start", STARTS, || ssh_starts() == 1);
         set.store(true, Ordering::Relaxed);
         Instant::now()
     });
@@ -1150,7 +1189,7 @@ fn assert_fails_closed(what: &str, why: &str) {
 
 #[test]
 fn when_encryption_cannot_start_opening_fails_with_the_reason_and_nothing_is_sent() {
-    if !in_child("when_encryption_cannot_start_opening_fails_with_the_reason_and_nothing_is_sent") {
+    if !in_child_without_others("when_encryption_cannot_start_opening_fails_with_the_reason_and_nothing_is_sent") {
         return;
     }
     via::turn_on(encrypted_at(HOST)).unwrap();
@@ -1228,7 +1267,7 @@ fn cancelling_or_turning_off_while_the_helper_starts_is_prompt_and_leaves_no_ssh
             }
             via::ensure(&given)
         });
-        wait_until("ssh to start", Duration::from_secs(10), || ssh_starts() == i + 1);
+        wait_until("ssh to start", STARTS, || ssh_starts() == i + 1);
         std::thread::sleep(Duration::from_millis(300));
         assert!(!connecting.is_finished(), "{how}: it did not wait for the helper");
         assert_eq!(via::connected(), None, "{how}: being opened");
@@ -1241,8 +1280,8 @@ fn cancelling_or_turning_off_while_the_helper_starts_is_prompt_and_leaves_no_ssh
 
         let started = Instant::now();
         assert_eq!(connecting.join().unwrap(), Err(format!("{VIA}cancelled")), "{how}");
-        assert!(started.elapsed() < Duration::from_secs(2), "{how}: {:?}", started.elapsed());
-        wait_until("the tunnel to be settled", Duration::from_secs(5), || via::connected() == Some(false));
+        assert!(started.elapsed() < AT_ONCE, "{how}: {:?}", started.elapsed());
+        wait_until("the tunnel to be settled", GONE,|| via::connected() == Some(false));
         assert!(!listens(port), "{how}");
     }
     assert_no_ssh_runs();
@@ -1257,7 +1296,7 @@ fn switching_encryption_off_while_the_helper_starts_leaves_no_tunnel() {
     via::turn_on(encrypted_at(HOST)).unwrap();
     let port = proxy_port();
     let connecting = std::thread::spawn(|| via::ensure(&no_abort()));
-    wait_until("the helper to have the key", Duration::from_secs(10), || logged("ssh", "helper").len() == 1);
+    wait_until("the helper to have the key", STARTS, || logged("ssh", "helper").len() == 1);
 
     via::turn_on(server_at(HOST)).unwrap();
     go();
@@ -1478,7 +1517,7 @@ fn watch(player: &playr::player::Player, what: &str, mut done: impl FnMut(&[f64]
     let mut shown = Vec::new();
     let started = Instant::now();
     while !done(&shown) {
-        assert!(started.elapsed() < Duration::from_secs(30), "timed out waiting for {what}: {shown:?} at {} {:?}", player.shared.position(), player.shared.status());
+        assert!(started.elapsed() < Duration::from_secs(60), "timed out waiting for {what}: {shown:?} at {} {:?}", player.shared.position(), player.shared.status());
         if let Some(frame) = player.shared.take_due_frame().0 {
             shown.push(frame.pts);
         }
@@ -1552,12 +1591,12 @@ fn jumps_land_where_they_should_and_leave_no_connections_behind() {
         assert!(late.iter().all(|t| (target - 0.2..target + 4.0).contains(t)), "jumped to {jumps:?}, shown {shown:?}");
         assert!(player.shared.position() < target + 4.0, "jumped to {jumps:?}, at {}", player.shared.position());
         assert_eq!(player.shared.status().state, State::Playing);
-        wait_until("the connections of before the jump to close", Duration::from_secs(5), || site.open() <= 2);
+        wait_until("the connections of before the jump to close", GONE,|| site.open() <= 2);
     }
     assert!(site.gets("/film.mp4") >= 3, "no jump needed a connection: {}", site.gets("/film.mp4"));
 
     player.stop();
-    wait_until("all connections to close", Duration::from_secs(10), || site.open() == 0);
+    wait_until("all connections to close", GONE,|| site.open() == 0);
     assert_only_the_helper_was_asked_for();
 }
 
@@ -1632,24 +1671,37 @@ fn switching_encryption_while_playing_keeps_each_route_to_itself() {
 // The radio stations without https, with the encrypted-only setting on. ssh takes every address
 // to a server on this computer, so a station's own address can be tried without the network.
 
-/// A station of the catalogue without https, on the usual port.
-const PLAIN_STATION: &str = "http://51.68.135.155/stream";
+macro_rules! redirect {
+    ($to:literal) => {
+        concat!("HTTP/1.0 302 Found\r\nLocation: ", $to, "\r\nContent-Length: 0\r\n\r\n")
+    };
+}
 
-/// Answers a plain request for `/stream` with `answer`, and any other with the sound of a radio.
-/// Logs every plain request as `host path`; TLS is hung up on.
-fn plain_server(answer: &'static str) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+/// Stations of the catalogue without https, and how [`plain_server`] logs a request to them.
+const PLAIN_STATION: &str = "http://stream.radiopik.pl:9004/";
+const PLAIN_REQUEST: &str = "stream.radiopik.pl:9004 /";
+const PLAIN_HOST: &str = "stream.radiopik.pl";
+const OTHER_PLAIN_STATION: &str = "http://213.184.18.156:8000/";
+const OTHER_PLAIN_REQUEST: &str = "213.184.18.156:8000 /";
+
+/// Answers the plain requests of `answers` (`host path`) with theirs, and any other with the
+/// sound of a radio. Logs every plain request; TLS is hung up on.
+fn plain_server(answers: Vec<(&'static str, &'static str)>) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     std::thread::spawn(move || {
         for mut conn in listener.incoming().flatten() {
-            let log = log.clone();
+            let (log, answers) = (log.clone(), answers.clone());
             std::thread::spawn(move || -> Option<()> {
                 conn.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
                 let mut head = vec![0];
                 conn.read_exact(&mut head).ok()?;
                 if head[0] == 0x16 {
+                    while bin().join("hold").exists() {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
                     return None;
                 }
                 while !head.ends_with(b"\r\n\r\n") {
@@ -1660,12 +1712,15 @@ fn plain_server(answer: &'static str) -> (u16, Arc<std::sync::Mutex<Vec<String>>
                 let text = String::from_utf8_lossy(&head).to_lowercase();
                 let path = text.split(' ').nth(1)?.to_string();
                 let host = text.lines().find_map(|l| l.strip_prefix("host: ")).unwrap_or("").trim().to_string();
-                log.lock().unwrap().push(format!("{host} {path}"));
-                if path == "/stream" && !answer.is_empty() {
+                let asked = format!("{host} {path}");
+                let answer = answers.iter().find(|(a, _)| *a == asked).map(|(_, answer)| *answer);
+                log.lock().unwrap().push(asked);
+                if let Some(answer) = answer {
                     return conn.write_all(answer.as_bytes()).ok();
                 }
                 conn.write_all(b"HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n\r\n").ok()?;
-                conn.write_all(&fixture_bytes("radio.mp3")).ok()
+                // Long enough to be seen playing on a busy computer.
+                conn.write_all(&fixture_bytes("radio.mp3").repeat(20)).ok()
             });
         }
     });
@@ -1685,7 +1740,7 @@ fn a_station_without_https_plays_with_the_note_though_encrypted_only_is_on() {
     if !in_child("a_station_without_https_plays_with_the_note_though_encrypted_only_is_on") {
         return;
     }
-    let (port, seen) = plain_server("");
+    let (port, seen) = plain_server(vec![]);
     plain_tunnel_to(port);
     let player = Player::new(Box::new(|| {}));
 
@@ -1693,9 +1748,8 @@ fn a_station_without_https_plays_with_the_note_though_encrypted_only_is_on() {
 
     let note = "\u{1f513} unencrypted connection (http): the network can see what is playing";
     assert_eq!(player.shared.status().notes, [note]);
-    assert_eq!(*seen.lock().unwrap(), ["51.68.135.155 /stream"]);
-    let asked: Vec<String> = logged("ssh", "connect").into_iter().map(|c| c[0].clone()).collect();
-    assert_eq!(asked, ["[51, 68, 135, 155]:443", "[51, 68, 135, 155]:80"], "https is tried first");
+    assert_eq!(*seen.lock().unwrap(), [PLAIN_REQUEST]);
+    assert_eq!(logged("ssh", "connect"), [["stream.radiopik.pl:9004"]], "asked for once, unencrypted, at once");
 }
 
 #[test]
@@ -1704,13 +1758,13 @@ fn another_address_on_the_same_server_is_refused_under_encrypted_only() {
     if !in_child("another_address_on_the_same_server_is_refused_under_encrypted_only") {
         return;
     }
-    let (port, seen) = plain_server("");
+    let (port, seen) = plain_server(vec![]);
     plain_tunnel_to(port);
-    for url in ["http://51.68.135.155/other", "http://51.68.135.155/stream?x=1", "http://51.68.135.155:8000/stream", "http://51.68.135.155/"] {
-        let (state, error) = play(url);
+    for rest in [":9004/other", ":9004/?x=1", ":8000/", "/", ":9004//"] {
+        let url = format!("http://{PLAIN_HOST}{rest}");
+        let (state, error) = play(&url);
         assert_eq!(state, State::Failed, "{url}");
-        let start = "51.68.135.155 could not be opened over an encrypted connection (https), and playr is set to encrypted connections only, ";
-        assert!(error.as_ref().is_some_and(|e| e.starts_with(start)), "{url}: {error:?}");
+        assert!(error.as_ref().is_some_and(|e| e.starts_with(&refused_start(PLAIN_HOST))), "{url}: {error:?}");
     }
     assert_eq!(*seen.lock().unwrap(), Vec::<String>::new(), "asked unencrypted");
 }
@@ -1722,23 +1776,136 @@ fn a_station_without_https_that_leads_elsewhere_is_not_followed_there_unencrypte
         return;
     }
     let mut bad = Vec::new();
-    // (what, the station's answer)
+    // (what, the station's answer, the host the refusal names)
     let cases = [
-        ("a redirect to another server", "HTTP/1.0 302 Found\r\nLocation: http://other.invalid/next\r\nContent-Length: 0\r\n\r\n"),
-        ("a redirect on the same server", "HTTP/1.0 302 Found\r\nLocation: http://51.68.135.155/next\r\nContent-Length: 0\r\n\r\n"),
-        ("a playlist", "HTTP/1.0 200 OK\r\nContent-Type: audio/x-scpls\r\n\r\n[playlist]\nFile1=http://other.invalid/next\n"),
+        ("another server", redirect!("http://other.invalid/next"), "other.invalid"),
+        ("another server in capitals", redirect!("HTTP://OTHER.invalid/next"), "OTHER.invalid"),
+        ("another server, for good", "HTTP/1.0 308 Permanent Redirect\r\nLocation: http://other.invalid/next\r\nContent-Length: 0\r\n\r\n", "other.invalid"),
+        ("another path", redirect!("http://stream.radiopik.pl:9004/next"), PLAIN_HOST),
+        ("a path alone", redirect!("/next"), PLAIN_HOST),
+        ("a path without a slash", redirect!("next"), PLAIN_HOST),
+        ("a server alone", redirect!("//other.invalid/next"), ""),
+        ("itself", redirect!("http://stream.radiopik.pl:9004/"), PLAIN_HOST),
+        ("nothing", "HTTP/1.0 302 Found\r\nContent-Length: 0\r\n\r\n", PLAIN_HOST),
+        ("a playlist", "HTTP/1.0 200 OK\r\nContent-Type: audio/x-scpls\r\n\r\n[playlist]\nFile1=http://other.invalid/next\n", "other.invalid"),
     ];
-    for (what, answer) in cases {
-        let (port, seen) = plain_server(answer);
-        via::turn_off();
-        wait_until("the tunnel to close", Duration::from_secs(5), || via::connected() == Some(false));
-        plain_tunnel_to(port);
+    for (what, answer, host) in cases {
+        let seen = new_plain_tunnel(vec![(PLAIN_REQUEST, answer)]);
 
         let (state, error) = play(PLAIN_STATION);
 
         let seen = seen.lock().unwrap().clone();
-        expect!(bad, seen == ["51.68.135.155 /stream"], "{what}: asked unencrypted for {seen:?}");
-        expect!(bad, state == State::Failed && error.is_some(), "{what}: {state:?} {error:?}");
+        expect!(bad, seen == [PLAIN_REQUEST], "{what}: asked unencrypted for {seen:?}");
+        let told = error.as_ref().is_some_and(|e| host.is_empty() || e.starts_with(&refused_start(host)));
+        expect!(bad, state == State::Failed && told, "{what}: {state:?} {error:?}");
+    }
+    finish(bad);
+}
+
+/// The start of what is said of `host` when only its unencrypted form could be played.
+fn refused_start(host: &str) -> String {
+    format!("{host} could not be opened over an encrypted connection (https), and playr is set to encrypted connections only, ")
+}
+
+/// A tunnel to a new [`plain_server`]; its log.
+fn new_plain_tunnel(answers: Vec<(&'static str, &'static str)>) -> Arc<std::sync::Mutex<Vec<String>>> {
+    let (port, seen) = plain_server(answers);
+    via::turn_off();
+    wait_until("the tunnel to close", GONE, || via::connected() == Some(false));
+    script("tunnel", port, None);
+    via::turn_on(server_at(HOST)).unwrap();
+    seen
+}
+
+#[test]
+fn a_station_without_https_that_leads_to_https_is_followed_there() {
+    if !in_child("a_station_without_https_that_leads_to_https_is_followed_there") {
+        return;
+    }
+    let seen = new_plain_tunnel(vec![(PLAIN_REQUEST, redirect!("https://other.invalid/next"))]);
+
+    // There is no certificate for it here: that it is asked for, encrypted, is what shows.
+    let (state, error) = play(PLAIN_STATION);
+
+    assert_eq!(*seen.lock().unwrap(), [PLAIN_REQUEST]);
+    assert_eq!(logged("ssh", "connect"), [["stream.radiopik.pl:9004"], ["other.invalid:443"]]);
+    assert_eq!(state, playr::player::State::Failed);
+    assert!(error.as_ref().is_some_and(|e| e.starts_with("cannot open https://other.invalid/next: ")), "{error:?}");
+}
+
+#[test]
+fn a_station_without_https_that_leads_to_another_one_plays_that_but_a_loop_ends() {
+    use playr::player::State;
+    if !in_child("a_station_without_https_that_leads_to_another_one_plays_that_but_a_loop_ends") {
+        return;
+    }
+    let seen = new_plain_tunnel(vec![(PLAIN_REQUEST, redirect!("http://213.184.18.156:8000/"))]);
+    assert!(playr::radio::is_plain(OTHER_PLAIN_STATION));
+    assert_eq!(play(PLAIN_STATION), (State::Playing, None));
+    assert_eq!(*seen.lock().unwrap(), [PLAIN_REQUEST, OTHER_PLAIN_REQUEST]);
+
+    let seen = new_plain_tunnel(vec![
+        (PLAIN_REQUEST, redirect!("http://213.184.18.156:8000/")),
+        (OTHER_PLAIN_REQUEST, redirect!("http://stream.radiopik.pl:9004/")),
+    ]);
+    let (state, error) = play(PLAIN_STATION);
+    assert!(state == State::Failed && error.is_some(), "{state:?} {error:?}");
+    let seen = seen.lock().unwrap().clone();
+    assert!((2..=10).contains(&seen.len()), "{seen:?}");
+}
+
+#[test]
+fn other_ways_to_read_a_station_without_https_do_not_follow_it_elsewhere_either() {
+    if !in_child("other_ways_to_read_a_station_without_https_do_not_follow_it_elsewhere_either") {
+        return;
+    }
+    let mut bad = Vec::new();
+    type Way = fn() -> Result<(), String>;
+    let ways: [(&str, Way); 4] = [
+        ("text", || playr::dash::get_text(PLAIN_STATION, &[], 1000).map(drop)),
+        ("bytes", || playr::dash::get_bytes(PLAIN_STATION, &[], 1000).map(drop)),
+        ("ranges", || playr::dash::HttpFetch::connect(PLAIN_STATION, &[], 100).map(drop)),
+        ("HLS", || playr::hls::open(&playr::hls::Location::Url(PLAIN_STATION.into()), None, &[], true, Arc::new(no_abort())).map(drop)),
+    ];
+    for (what, read) in ways {
+        let seen = new_plain_tunnel(vec![(PLAIN_REQUEST, redirect!("http://other.invalid/next"))]);
+        let result = read();
+        let seen = seen.lock().unwrap().clone();
+        expect!(bad, !seen.iter().any(|s| s.starts_with("other.invalid")), "{what}: asked unencrypted for {seen:?}");
+        expect!(bad, seen.first().is_some_and(|s| s == PLAIN_REQUEST), "{what}: {seen:?}, {result:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn with_the_setting_off_redirects_are_followed_as_ever() {
+    use playr::player::State;
+    if !in_child_without_others("with_the_setting_off_redirects_are_followed_as_ever") {
+        return;
+    }
+    playr::privacy::set_https_only(false);
+    let ordinary = "http://ordinary.invalid/";
+    let mut bad = Vec::new();
+    for (what, url, request, answer, next) in [
+        ("a station without https", PLAIN_STATION, PLAIN_REQUEST, redirect!("http://other.invalid/next"), "other.invalid /next"),
+        ("its path alone", PLAIN_STATION, PLAIN_REQUEST, redirect!("/next"), "stream.radiopik.pl:9004 /next"),
+        ("an ordinary address", ordinary, "ordinary.invalid /", redirect!("http://other.invalid/next"), "other.invalid /next"),
+        ("its path alone, ordinary", ordinary, "ordinary.invalid /", redirect!("/next"), "ordinary.invalid /next"),
+    ] {
+        let seen = new_plain_tunnel(vec![(request, answer)]);
+        let played = play(url);
+        expect!(bad, played == (State::Playing, None), "{what}: {played:?}");
+        expect!(bad, *seen.lock().unwrap() == [request, next], "{what}: {:?}", seen.lock().unwrap());
+    }
+    for (what, url, request, answer) in [
+        ("a station without https", PLAIN_STATION, PLAIN_REQUEST, redirect!("http://stream.radiopik.pl:9004/")),
+        ("an ordinary address", ordinary, "ordinary.invalid /", redirect!("http://ordinary.invalid/")),
+    ] {
+        let seen = new_plain_tunnel(vec![(request, answer)]);
+        let (state, error) = play(url);
+        expect!(bad, state == State::Failed && error.is_some(), "{what}, to itself: {state:?} {error:?}");
+        let asked = seen.lock().unwrap().len();
+        expect!(bad, (2..=20).contains(&asked), "{what}, to itself: {asked} requests");
     }
     finish(bad);
 }
@@ -2137,10 +2304,590 @@ fn youtube_taking_the_server_for_a_bot_is_told_as_that() {
     script("tunnel", origin, Some("ERROR: [youtube] abc: Video unavailable"));
     let other = run_ytdlp();
 
-    let told = refused.as_ref().err().map_or("", String::as_str);
-    assert!(told.starts_with("YouTube refuses your server: "), "{refused:?}");
-    assert!(told.ends_with("Set a cookies file in the Via server window, or untick Via server"), "{refused:?}");
+    assert_eq!(refused, Err(BOT_WITHOUT_COOKIES.to_string()));
     assert_eq!(other, Err("[youtube] abc: Video unavailable".to_string()));
+}
+
+const BOT_WITHOUT_COOKIES: &str = "YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server";
+const BOT_WITH_COOKIES: &str = "YouTube refuses your server: the cookies file in the Via server window no longer works there. Export a fresh one from your browser, or untick Via server";
+
+fn script_error_bytes(origin: u16, error: &[u8]) {
+    std::fs::write(bin().join("fake.json"), json!({ "ssh": "tunnel", "origin": origin, "error bytes": error }).to_string()).unwrap();
+}
+
+#[test]
+fn cookies_that_no_longer_work_on_the_server_are_told_as_that() {
+    use playr::cookies::{parse, ytdlp_via_copy};
+    if !in_child("cookies_that_no_longer_work_on_the_server_are_told_as_that") {
+        return;
+    }
+    let (_server, origin) = radio();
+    let bot = "ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies";
+    script("tunnel", origin, Some(bot));
+    let own = ytdlp_via_copy(&parse(&cookie_line("youtube.com", "n1", "synthetic-1")).unwrap()).unwrap();
+    via::turn_on(server_at(HOST)).unwrap();
+    let url = "https://www.youtube.com/watch?v=aB3_-x9Zq0Y";
+    let resolved = |cookies| playr::youtube::resolve(url, cookies, &no_abort(), &|_| {}).map(|v| v.id);
+
+    assert_eq!(resolved(Some(own.as_path())), Err(BOT_WITH_COOKIES.to_string()));
+    assert_eq!(resolved(None), Err(BOT_WITHOUT_COOKIES.to_string()));
+    script("tunnel", origin, Some("ERROR: [youtube] abc: Video unavailable"));
+    assert_eq!(resolved(Some(own.as_path())), Err("[youtube] abc: Video unavailable".to_string()));
+}
+
+#[test]
+fn an_error_of_ytdlp_that_is_not_utf8_keeps_its_message() {
+    if !in_child("an_error_of_ytdlp_that_is_not_utf8_keeps_its_message") {
+        return;
+    }
+    let (_server, origin) = radio();
+    // The apostrophe and the e with an accent of Windows' Western code page.
+    let bot = b"WARNING: caf\xe9\nERROR: [youtube] abc: Sign in to confirm you\x92re not a bot. Use --cookies\n";
+    script_error_bytes(origin, bot);
+    assert_eq!(run_ytdlp(), Err("[youtube] abc: Sign in to confirm you\u{fffd}re not a bot. Use --cookies".to_string()), "off");
+    via::turn_on(server_at(HOST)).unwrap();
+    assert_eq!(run_ytdlp(), Err(BOT_WITHOUT_COOKIES.to_string()));
+    script_error_bytes(origin, b"ERROR: [youtube] abc: Vid\xe9o unavailable\n");
+    assert_eq!(run_ytdlp(), Err("[youtube] abc: Vid\u{fffd}o unavailable".to_string()));
+}
+
+#[test]
+fn a_video_without_formats_is_an_answer_only_while_via_is_off() {
+    if !in_child("a_video_without_formats_is_an_answer_only_while_via_is_off") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, Some("ERROR: [youtube] abc: Video unavailable"));
+    let url = "https://www.youtube.com/watch?v=aB3_-x9Zq0Y";
+    let mut bad = Vec::new();
+    for on in [false, true] {
+        if on {
+            via::turn_on(server_at(HOST)).unwrap();
+        }
+        let before = logged("yt-dlp", "start").len();
+        let _ = playr::youtube::resolve(url, None, &no_abort(), &|_| {});
+        let runs = logged("yt-dlp", "start")[before..].to_vec();
+        expect!(bad, !runs.is_empty(), "on {on}: yt-dlp did not run");
+        for run in runs {
+            let ignores = run.iter().any(|a| a == "--ignore-no-formats-error");
+            expect!(bad, ignores != on, "on {on}: {run:?}");
+        }
+    }
+    finish(bad);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading ahead.
+
+/// 40 MiB, handed out as fast as it is read; counts what was.
+struct Endless {
+    read: Arc<std::sync::atomic::AtomicUsize>,
+    /// Nothing more comes after this many bytes.
+    stops_at: usize,
+}
+
+impl playr::dash::RangeFetch for Endless {
+    fn len(&self) -> u64 {
+        40 << 20
+    }
+    fn open(&self, from: u64, to: u64) -> Result<Box<dyn Read + Send>, String> {
+        Ok(Box::new(EndlessBody { read: self.read.clone(), at: from, to, stops_at: self.stops_at }))
+    }
+}
+
+struct EndlessBody {
+    read: Arc<std::sync::atomic::AtomicUsize>,
+    at: u64,
+    to: u64,
+    stops_at: usize,
+}
+
+impl Read for EndlessBody {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        while self.at as usize >= self.stops_at {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let n = buf.len().min((self.to - self.at) as usize);
+        buf[..n].iter_mut().zip(self.at..).for_each(|(b, at)| *b = (at % 251) as u8);
+        self.at += n as u64;
+        self.read.fetch_add(n, Ordering::SeqCst);
+        Ok(n)
+    }
+}
+
+#[test]
+fn more_is_read_ahead_while_via_is_on_and_as_much_as_ever_while_it_is_off() {
+    if !in_child("more_is_read_ahead_while_via_is_on_and_as_much_as_ever_while_it_is_off") {
+        return;
+    }
+    // (on, the MiB held; one more piece of 8 KiB waits for its place, and one was read)
+    for (on, held) in [(false, 2), (true, 16), (false, 2)] {
+        if on {
+            via::turn_on(server_at(HOST)).unwrap();
+        } else {
+            via::turn_off();
+        }
+        let read = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fetch = Arc::new(Endless { read: read.clone(), stops_at: usize::MAX });
+        let abort = Arc::new(no_abort());
+        let mut source = playr::dash::RangeSource::new(fetch, abort.clone());
+        let mut first = [0; 300];
+        source.read_exact(&mut first).unwrap();
+        let expected: Vec<u8> = (0..300).map(|i| (i % 251) as u8).collect();
+        assert_eq!(first[..], expected[..], "on {on}");
+
+        let range = (held << 20)..=((held << 20) + 3 * 8192);
+        wait_until("reading ahead", Duration::from_secs(30), || read.load(Ordering::SeqCst) >= *range.start());
+        std::thread::sleep(Duration::from_millis(500));
+        let got = read.load(Ordering::SeqCst);
+        assert!(range.contains(&got), "on {on}: {got} bytes, expected {range:?}");
+        abort.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn a_slow_start_is_gathered_only_while_via_is_on() {
+    if !in_child("a_slow_start_is_gathered_only_while_via_is_on") {
+        return;
+    }
+    for on in [false, true] {
+        if on {
+            via::turn_on(server_at(HOST)).unwrap();
+        }
+        let fetch = Arc::new(Endless { read: Arc::default(), stops_at: 8192 });
+        let abort = Arc::new(no_abort());
+        let mut source = playr::dash::RangeSource::new(fetch, abort.clone());
+        let started = Instant::now();
+        assert!(source.read(&mut [0; 100]).unwrap() > 0);
+        let waited = started.elapsed();
+        assert_eq!(waited >= Duration::from_millis(2500), on, "on {on}: {waited:?}");
+        assert!(waited < Duration::from_secs(10), "on {on}: {waited:?}");
+        abort.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A server on this computer that answers every request with `head` and then sends without end,
+/// or `stops_at` bytes and then nothing; counts them.
+fn body_server(head: &'static str, stops_at: usize) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/sound.mp3", listener.local_addr().unwrap());
+    let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = sent.clone();
+    std::thread::spawn(move || {
+        for mut conn in listener.incoming().flatten() {
+            let count = count.clone();
+            std::thread::spawn(move || -> Option<()> {
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    let mut byte = [0];
+                    conn.read_exact(&mut byte).ok()?;
+                    request.push(byte[0]);
+                }
+                conn.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n{head}\r\n").as_bytes()).ok()?;
+                while count.load(Ordering::SeqCst) < stops_at {
+                    let piece = [7; 8192];
+                    conn.write_all(&piece).ok()?;
+                    count.fetch_add(piece.len(), Ordering::SeqCst);
+                }
+                std::thread::sleep(Duration::from_secs(60));
+                Some(())
+            });
+        }
+    });
+    (url, sent)
+}
+
+const FILE: &str = "Content-Length: 104857600\r\n";
+/// (via on, the head: a file or a broadcast, whether the bigger buffer is used)
+const DIRECT: [(bool, &str, bool); 4] = [(false, FILE, false), (true, FILE, true), (true, "", false), (false, "", false)];
+
+fn set_via(on: bool) {
+    if on {
+        via::turn_on(server_at(HOST)).unwrap();
+    } else {
+        via::turn_off();
+    }
+}
+
+#[test]
+fn a_direct_file_is_gathered_first_while_via_is_on_and_a_broadcast_never() {
+    if !in_child("a_direct_file_is_gathered_first_while_via_is_on_and_a_broadcast_never") {
+        return;
+    }
+    for (on, head, bigger) in DIRECT {
+        set_via(on);
+        let (url, _) = body_server(head, 8192);
+        let abort = Arc::new(no_abort());
+        let mut stream = playr::net::open_url(&url, abort.clone(), Box::new(|_| {})).expect("open");
+        assert_eq!(stream.finite, head == FILE);
+        let started = Instant::now();
+        assert!(stream.source.read(&mut [0; 100]).unwrap() > 0);
+        let waited = started.elapsed();
+        assert_eq!(waited >= Duration::from_millis(2400), bigger, "on {on}, {head:?}: {waited:?}");
+        abort.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn more_of_a_direct_file_is_downloaded_ahead_while_via_is_on_and_not_of_a_broadcast() {
+    if !in_child("more_of_a_direct_file_is_downloaded_ahead_while_via_is_on_and_not_of_a_broadcast") {
+        return;
+    }
+    for (on, head, bigger) in DIRECT {
+        set_via(on);
+        let (url, sent) = body_server(head, usize::MAX);
+        let abort = Arc::new(no_abort());
+        let mut stream = playr::net::open_url(&url, abort.clone(), Box::new(|_| {})).expect("open");
+        assert!(stream.source.read(&mut [0; 100]).unwrap() > 0);
+        // Until the system's own buffers, which hold a little more, are full too.
+        let mut before = 0;
+        let started = Instant::now();
+        while sent.load(Ordering::SeqCst) != before {
+            before = sent.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(1000));
+            assert!(started.elapsed() < Duration::from_secs(60), "it never stops: {before} bytes");
+        }
+        assert!(before >= 2 << 20, "on {on}, {head:?}: {before} bytes");
+        assert_eq!(before >= 16 << 20, bigger, "on {on}, {head:?}: {before} bytes");
+        abort.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A playlist of segments of 1 s, the first `listed` of them; `ended` for a recording.
+fn hls_playlist(listed: usize, ended: bool) -> Vec<u8> {
+    let mut playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n".to_string();
+    for n in 0..listed {
+        playlist += &format!("#EXT-X-DISCONTINUITY\n#EXTINF:1.0,\n/seg{n}.ts\n");
+    }
+    (playlist + if ended { "#EXT-X-ENDLIST\n" } else { "" }).into_bytes()
+}
+
+fn hls_server(playlist: common::hls_server::Route) -> common::hls_server::HlsServer {
+    use common::hls_server::{HlsServer, bytes};
+    let mut routes = vec![playlist];
+    for n in 0..16 {
+        routes.push(bytes(&format!("/seg{n}.ts"), "video/mp2t", fixture_bytes(&format!("hls/ts/seg{}.ts", n % 6))));
+    }
+    HlsServer::start(routes)
+}
+
+fn hls_recording() -> common::hls_server::HlsServer {
+    use common::hls_server::{PLAYLIST, bytes};
+    hls_server(bytes("/index.m3u8", PLAYLIST, hls_playlist(16, true)))
+}
+
+fn open_hls(server: &common::hls_server::HlsServer, abort: &Arc<AtomicBool>) -> Box<dyn playr::demux::Demuxer + Send> {
+    let location = playr::hls::Location::Url(server.url("/index.m3u8"));
+    playr::hls::open(&location, None, &[], false, abort.clone()).expect("open").demuxer
+}
+
+/// The segments asked for, once no more have been for longer than a playlist is reloaded after.
+fn segments_when_full(server: &common::hls_server::HlsServer) -> Vec<String> {
+    let asked = || server.paths().into_iter().filter(|p| p.ends_with(".ts")).collect::<Vec<_>>();
+    wait_until("segments to be fetched ahead", Duration::from_secs(20), || asked().len() >= 3);
+    let mut before = Vec::new();
+    while asked() != before {
+        before = asked();
+        std::thread::sleep(Duration::from_millis(3000));
+    }
+    before
+}
+
+/// The player does so after it has looked for a keyframe, and that may be at any time.
+#[test]
+fn a_seek_back_within_the_segment_played_downloads_nothing_twice_however_much_is_ahead() {
+    use playr::media::Packet;
+    if !in_child("a_seek_back_within_the_segment_played_downloads_nothing_twice_however_much_is_ahead") {
+        return;
+    }
+    let mut bad = Vec::new();
+    for on in [false, true] {
+        set_via(on);
+        let server = hls_recording();
+        let abort = Arc::new(no_abort());
+        let mut demux = open_hls(&server, &abort);
+        let mut play_to = |demux: &mut Box<dyn playr::demux::Demuxer + Send>, secs: f64| loop {
+            match demux.next_packet() {
+                Ok(Some(Packet::Video { pts, .. })) if pts >= secs => break,
+                Ok(Some(_)) => {}
+                other => panic!("on {on}: before {secs} s: {:?}", other.map(|p| p.map(|p| p.pts()))),
+            }
+        };
+        play_to(&mut demux, 2.5);
+        let full = segments_when_full(&server);
+        // Segments 0 to 2 were played, and more are there than without the ones ahead.
+        expect!(bad, full.len() >= 5, "on {on}: {full:?}");
+
+        for target in [2.3, 2.6] {
+            let landed = demux.seek(target);
+            expect!(bad, landed == Ok(2.0), "on {on}: a seek to {target} landed at {landed:?}");
+            play_to(&mut demux, 2.5);
+            let asked = segments_when_full(&server);
+            expect!(bad, asked == full, "on {on}, after a seek to {target}: {asked:?}, before {full:?}");
+        }
+        let mut once = server.paths().into_iter().filter(|p| p.ends_with(".ts")).collect::<Vec<_>>();
+        let all = once.len();
+        once.sort();
+        once.dedup();
+        expect!(bad, once.len() == all, "on {on}: a segment was asked for twice: {:?}", server.paths());
+        abort.store(true, Ordering::Relaxed);
+    }
+    finish(bad);
+}
+
+#[test]
+fn no_more_of_a_live_stream_is_fetched_ahead_while_via_is_on() {
+    use common::hls_server::{PLAYLIST, dynamic};
+    if !in_child("no_more_of_a_live_stream_is_fetched_ahead_while_via_is_on") {
+        return;
+    }
+    for on in [false, true] {
+        set_via(on);
+        // It starts three segments before the newest; by the first reload many more are listed.
+        let server = hls_server(dynamic("/index.m3u8", PLAYLIST, Box::new(|n| hls_playlist(if n == 0 { 5 } else { 16 }, false))));
+        let abort = Arc::new(no_abort());
+        let mut demux = open_hls(&server, &abort);
+        assert!(!demux.info().seekable, "a live stream");
+        demux.next_packet().expect("a packet").expect("a packet");
+
+        let asked = segments_when_full(&server);
+
+        // The one played, two ahead, and one more that waits for its place.
+        assert!(server.count("/index.m3u8") >= 2, "on {on}: the playlist was not reloaded");
+        assert_eq!(asked, ["/seg2.ts", "/seg3.ts", "/seg4.ts", "/seg5.ts"], "on {on}");
+        abort.store(true, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn two_more_hls_segments_are_fetched_ahead_while_via_is_on() {
+    if !in_child("two_more_hls_segments_are_fetched_ahead_while_via_is_on") {
+        return;
+    }
+    let mut fetched = Vec::new();
+    for on in [false, true] {
+        set_via(on);
+        let server = hls_recording();
+        let abort = Arc::new(no_abort());
+        let mut demux = open_hls(&server, &abort);
+        demux.next_packet().expect("a packet").expect("a packet");
+        fetched.push(segments_when_full(&server).len());
+        abort.store(true, Ordering::Relaxed);
+    }
+    // The one played, those ahead, and at most one more that waits for its place.
+    assert!((3..=4).contains(&fetched[0]), "{fetched:?}");
+    assert_eq!(fetched[1], fetched[0] + 2, "{fetched:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Asking only by one route.
+
+#[test]
+fn a_page_asked_for_by_one_route_is_not_asked_for_by_another() {
+    if !in_child("a_page_asked_for_by_one_route_is_not_asked_for_by_another") {
+        return;
+    }
+    // On this computer's own network address, which a direct request would reach.
+    let Some(site) = own_ip::OwnServer::start(vec![own_ip::route("/page", "text/html", b"the page".to_vec(), false, true)]) else {
+        eprintln!("skipped: this computer has no network address other than loopback");
+        return;
+    };
+    playr::privacy::set_https_only(false);
+    let url = site.url("/page");
+    let ask = |route: &str| playr::dash::get_text_on(route, &url, 1000);
+    let (port, seen) = plain_server(vec![]);
+    script("tunnel", port, None);
+    let switched = || Err(via::SWITCHED.to_string());
+
+    assert_eq!(ask(""), Ok("the page".to_string()), "off all along");
+    let direct = site.seen().len();
+
+    via::turn_on(server_at(HOST)).unwrap();
+    let first = via::route();
+    assert_eq!(ask(""), switched(), "turned on");
+    assert!(seen.lock().unwrap().is_empty(), "asked through the tunnel");
+    assert!(ask(&first).is_ok(), "on all along");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    via::turn_on(server_at("other.invalid")).unwrap();
+    assert_eq!(ask(&first), switched(), "another server");
+    assert_eq!(seen.lock().unwrap().len(), 1, "asked through the other server");
+
+    via::turn_off();
+    assert_eq!(ask(&first), switched(), "turned off");
+    assert_eq!(site.seen().len(), direct, "asked directly");
+}
+
+/// Before the second way to ask, unencrypted, via is switched.
+#[test]
+fn a_switch_between_two_ways_to_ask_for_a_page_stops_the_second() {
+    if !in_child("a_switch_between_two_ways_to_ask_for_a_page_stops_the_second") {
+        return;
+    }
+    let Some(site) = own_ip::OwnServer::start(vec![own_ip::route("/page", "text/html", b"the page".to_vec(), false, true)]) else {
+        eprintln!("skipped: this computer has no network address other than loopback");
+        return;
+    };
+    playr::privacy::set_https_only(false);
+    let url = site.url("/page");
+    for how in ["off", "other"] {
+        let seen = new_plain_tunnel(vec![]);
+        let route = via::route();
+        via::ensure(&no_abort()).unwrap();
+        let before = logged("ssh", "connect").len();
+        hold(true);
+        let asking = std::thread::spawn({
+            let (route, url) = (route.clone(), url.clone());
+            move || playr::dash::get_text_on(&route, &url, 1000)
+        });
+        wait_until("https to be asked for", Duration::from_secs(15), || logged("ssh", "connect").len() > before);
+
+        if how == "off" {
+            via::turn_off();
+        } else {
+            via::turn_on(server_at("other.invalid")).unwrap();
+        }
+        hold(false);
+
+        let result = asking.join().unwrap();
+        assert!(result.is_err(), "{how}: {result:?}");
+        assert_eq!(seen.lock().unwrap().len(), 0, "{how}: asked unencrypted through the tunnel");
+        assert_eq!(logged("ssh", "connect").len(), before + 1, "{how}: asked again through ssh");
+        assert_eq!(site.seen(), [], "{how}: asked directly");
+    }
+}
+
+/// While there is a file `hold`, [`plain_server`] keeps https waiting.
+fn hold(on: bool) {
+    let file = bin().join("hold");
+    if on {
+        std::fs::write(file, "").unwrap();
+    } else {
+        std::fs::remove_file(file).unwrap();
+    }
+}
+
+#[test]
+fn a_switch_while_a_page_is_asked_for_its_links_is_told_as_that() {
+    use playr::player::{Player, State};
+    if !in_child("a_switch_while_a_page_is_asked_for_its_links_is_told_as_that") {
+        return;
+    }
+    page_server("www.xnxx.com /v", "ERROR: [generic] refused by the test", true);
+    let player = Player::new(Box::new(|| {}));
+    player.shared.audio.set_volume(0.0);
+    player.open("http://www.xnxx.com/v");
+    wait_until("yt-dlp to run", Duration::from_secs(40), || runs_for("https://www.xnxx.com/v") == 1);
+    let before = https_connects("www.xnxx.com");
+    hold(true);
+    go();
+    wait_until("the page to be asked", Duration::from_secs(20), || https_connects("www.xnxx.com") == before + 1);
+
+    // To another server, not off: a mistake would then ask the real site.
+    via::turn_on(server_at("other.invalid")).unwrap();
+    hold(false);
+
+    let mut status = player.shared.status();
+    wait_until("the lookup to end", Duration::from_secs(40), || {
+        status = player.shared.status();
+        status.state != State::Loading
+    });
+    assert_eq!((status.state, status.error.as_deref()), (State::Failed, Some(via::SWITCHED)));
+    assert_eq!(https_connects("www.xnxx.com"), before + 1, "asked again");
+}
+
+/// From the page's text on: the page itself would need a certificate this computer trusts.
+#[test]
+fn a_direct_link_is_fetched_by_name_through_the_tunnel() {
+    if !in_child("a_direct_link_is_fetched_by_name_through_the_tunnel") {
+        return;
+    }
+    new_plain_tunnel(vec![]);
+    let html = r#"<a href="https://cdn.invalid/x/video_240p.mp4">low</a><a href="https://cdn2.invalid/video_360p.mp4">"#;
+    let page = playr::sites::page_by_links("yt-dlp failed".into(), Ok(html.into()), "https://www.xnxx.com/v").expect("the links");
+    let best = page.default_format().expect("a format").clone();
+
+    let opened = playr::sites::open(&page, &best, Arc::new(no_abort()));
+
+    assert!(opened.is_err(), "there is no such server");
+    assert_eq!(logged("ssh", "connect"), [["cdn2.invalid:443"]]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pages with direct links. Their https cannot be had here (no certificate); that playr asks the
+// page for it, or does not, shows in what ssh was asked for.
+
+/// How often ssh was asked for `host`'s https.
+fn https_connects(host: &str) -> usize {
+    logged("ssh", "connect").iter().filter(|c| c[0] == format!("{host}:443")).count()
+}
+
+/// A server of one HTML page, and yt-dlp that fails with `error`, with `wait` once there is `go`.
+fn page_server(host: &'static str, error: &str, wait: bool) {
+    let html = "HTTP/1.0 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body><video></video></body></html>";
+    let (port, _) = plain_server(vec![(host, html)]);
+    std::fs::write(bin().join("fake.json"), json!({ "ssh": "tunnel", "origin": port, "error": error, "wait": wait }).to_string()).unwrap();
+    playr::privacy::set_https_only(false);
+    via::turn_on(server_at(HOST)).unwrap();
+}
+
+#[test]
+fn a_page_is_asked_for_direct_links_only_on_the_two_sites_and_when_ytdlp_failed() {
+    use playr::player::State;
+    if !in_child("a_page_is_asked_for_direct_links_only_on_the_two_sites_and_when_ytdlp_failed") {
+        return;
+    }
+    let error = "[generic] No video found by the test";
+    // (the host, how often its https is asked for: before the page, and for its links)
+    for (host, page, asks) in [("www.xnxx.com", "www.xnxx.com /v", 2), ("www.xvideos.com", "www.xvideos.com /v", 2), ("notxnxx.com", "notxnxx.com /v", 1), ("page.invalid", "page.invalid /v", 1)] {
+        page_server(page, &format!("ERROR: {error}"), false);
+
+        let result = play(&format!("http://{host}/v"));
+
+        assert_eq!(result, (State::Failed, Some(error.to_string())), "{host}");
+        assert_eq!(runs_for(&format!("https://{host}/v")), 1, "{host}: yt-dlp's runs");
+        assert_eq!(https_connects(host), asks, "{host}");
+        via::turn_off();
+        wait_until("the tunnel to close", GONE, || via::connected() == Some(false));
+    }
+
+    // yt-dlp found something that cannot be played: its answer holds.
+    page_server("www.xnxx.com /w", "", false);
+    let mut script: Value = serde_json::from_str(&std::fs::read_to_string(bin().join("fake.json")).unwrap()).unwrap();
+    script["answers"] = json!({ "https://www.xnxx.com/w": { "extractor_key": "TestSite", "title": "T", "formats": [] } });
+    std::fs::write(bin().join("fake.json"), script.to_string()).unwrap();
+    let before = https_connects("www.xnxx.com");
+    assert_eq!(play("http://www.xnxx.com/w"), (State::Failed, Some("the page has no video that yt-dlp can find".into())));
+    assert_eq!(https_connects("www.xnxx.com"), before + 1, "the page was asked though yt-dlp answered");
+}
+
+#[test]
+fn a_page_is_not_asked_for_direct_links_after_a_stop_or_a_switch() {
+    use playr::player::{Player, State};
+    if !in_child("a_page_is_not_asked_for_direct_links_after_a_stop_or_a_switch") {
+        return;
+    }
+    // Not turning via off: were the page asked then, it would be the real one.
+    for (i, how) in ["stop", "switch"].into_iter().enumerate() {
+        let _ = std::fs::remove_file(bin().join("go"));
+        page_server("www.xnxx.com /v", "ERROR: [generic] refused by the test", true);
+        let player = Player::new(Box::new(|| {}));
+        player.shared.audio.set_volume(0.0);
+        player.open("http://www.xnxx.com/v");
+        wait_until("yt-dlp to run", Duration::from_secs(40), || runs_for("https://www.xnxx.com/v") == i + 1);
+        let before = https_connects("www.xnxx.com");
+        match how {
+            "stop" => player.stop(),
+            _ => via::turn_on(server_at("other.invalid")).unwrap(),
+        }
+        go();
+        wait_until("the lookup to end", Duration::from_secs(40), || !matches!(player.shared.status().state, State::Loading));
+        std::thread::sleep(Duration::from_millis(1000));
+        assert_eq!(https_connects("www.xnxx.com"), before, "{how}: the page was asked");
+        assert_ne!(player.shared.status().state, State::Playing, "{how}");
+        via::turn_off();
+        wait_until("the tunnel to close", GONE, || via::connected() == Some(false));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

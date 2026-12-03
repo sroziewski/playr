@@ -2,7 +2,7 @@
 //! media downloads and playlist indirection (`.m3u`, `.pls`).
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -158,7 +158,32 @@ pub struct PipeReader {
     /// Why the download thread stopped, if it failed; the channel closing alone means the
     /// download is complete.
     failure: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
+    refill: Option<Refill>,
+    /// Whether reading has begun.
+    begun: bool,
+    /// Bytes downloaded and not read yet, and whether the download has ended.
+    ahead: Arc<Ahead>,
 }
+
+#[derive(Default)]
+struct Ahead {
+    bytes: AtomicUsize,
+    ended: AtomicBool,
+}
+
+/// How much to gather before reading goes on, at the start and each time the download was
+/// outrun: one longer pause instead of many short ones.
+#[derive(Clone, Copy, Debug)]
+pub struct Refill {
+    pub bytes: usize,
+    pub at_most: Duration,
+}
+
+/// For the way over the user's server, whose speed varies a lot.
+pub const REFILL_VIA: Refill = Refill { bytes: 1 << 20, at_most: Duration::from_millis(2500) };
+/// How many pieces of up to 8 KiB are downloaded ahead.
+const AHEAD: usize = 256;
+pub const AHEAD_VIA: usize = 2048;
 
 impl PipeReader {
     pub fn new(rx: Receiver<Vec<u8>>, abort: Arc<AtomicBool>, stall_timeout: Duration) -> Self {
@@ -174,13 +199,31 @@ impl PipeReader {
         stall_timeout: Duration,
         failure: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
     ) -> Self {
-        Self { rx: Mutex::new(rx), chunk: Vec::new(), pos: 0, abort, stall_timeout, failure }
+        Self { rx: Mutex::new(rx), chunk: Vec::new(), pos: 0, abort, stall_timeout, failure, refill: None, begun: false, ahead: Arc::default() }
+    }
+
+    /// When the download has been outrun, waits until some is there again.
+    fn gather(&mut self) {
+        let Some(refill) = self.refill else { return };
+        let ahead = &self.ahead;
+        if std::mem::replace(&mut self.begun, true) && ahead.bytes.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        let started = Instant::now();
+        while ahead.bytes.load(Ordering::SeqCst) < refill.bytes
+            && started.elapsed() < refill.at_most
+            && !ahead.ended.load(Ordering::SeqCst)
+            && !self.abort.load(Ordering::Relaxed)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
 impl Read for PipeReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.pos >= self.chunk.len() {
+            self.gather();
             let started = Instant::now();
             loop {
                 if self.abort.load(Ordering::Relaxed) {
@@ -189,6 +232,9 @@ impl Read for PipeReader {
                 match self.rx.lock().unwrap().recv_timeout(Duration::from_millis(100)) {
                     Ok(chunk) if chunk.is_empty() => continue,
                     Ok(chunk) => {
+                        if self.refill.is_some() {
+                            self.ahead.bytes.fetch_sub(chunk.len(), Ordering::SeqCst);
+                        }
                         self.chunk = chunk;
                         self.pos = 0;
                         break;
@@ -222,14 +268,23 @@ pub fn spawn_pipe<R: Read + Send + 'static>(body: R, abort: Arc<AtomicBool>) -> 
 pub const DEFAULT_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// [`spawn_pipe`] with an explicit stall timeout.
-pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(
+pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(body: R, abort: Arc<AtomicBool>, stall_timeout: Duration) -> PipeReader {
+    spawn_pipe_ahead(body, abort, stall_timeout, AHEAD, None)
+}
+
+/// [`spawn_pipe`] that reads up to `pieces` of 8 KiB ahead and waits to [`Refill`].
+pub fn spawn_pipe_ahead<R: Read + Send + 'static>(
     mut body: R,
     abort: Arc<AtomicBool>,
     stall_timeout: Duration,
+    pieces: usize,
+    refill: Option<Refill>,
 ) -> PipeReader {
     // 256 x 8 KiB bounds the read-ahead at 2 MiB; a full channel blocks the download thread,
     // which is what throttles a finite file to playback speed.
-    let (tx, rx) = sync_channel::<Vec<u8>>(256);
+    let (tx, rx) = sync_channel::<Vec<u8>>(pieces);
+    let ahead: Arc<Ahead> = Arc::default();
+    let thread_ahead = ahead.clone();
     let failure: Arc<Mutex<Option<(io::ErrorKind, String)>>> = Arc::default();
     let thread_failure = failure.clone();
     let thread_abort = abort.clone();
@@ -251,15 +306,18 @@ pub fn spawn_pipe_with_timeout<R: Read + Send + 'static>(
                         break;
                     }
                     Ok(n) => {
+                        // Counted first: the reader may take it before this thread goes on.
+                        thread_ahead.bytes.fetch_add(n, Ordering::SeqCst);
                         if tx.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
                     }
                 }
             }
+            thread_ahead.ended.store(true, Ordering::SeqCst);
         })
         .expect("spawn network thread");
-    PipeReader::with_failure(rx, abort, stall_timeout, failure)
+    PipeReader { refill, ahead, ..PipeReader::with_failure(rx, abort, stall_timeout, failure) }
 }
 
 /// Adapts any forward-only reader to symphonia's source trait.
@@ -321,14 +379,14 @@ pub fn open_url_with_timeout(
     TLS.call_once(|| {
         let _ = rustls_rustcrypto::provider().install_default();
     });
-    let agent = crate::dash::agent_with;
+    let agent = crate::dash::agent_for;
 
     let mut url = url.trim().to_string();
     let mut every_hop_secure = true;
     for _ in 0..4 {
         crate::via::ensure_for(&url, &abort)?;
         let resp = crate::privacy::fetch(&url, |a| {
-            agent(a.https_only)
+            agent(a)
                 .get(&a.url)
                 .header("Icy-MetaData", "1")
                 .call()
@@ -336,6 +394,16 @@ pub fn open_url_with_timeout(
         })?;
         every_hop_secure &= !crate::privacy::is_unencrypted(&ureq::ResponseExt::get_uri(&resp).to_string());
         let secure = every_hop_secure;
+        // Only from a station that may not redirect by itself: where it leads is opened like
+        // any other address, under the setting.
+        if resp.status().is_redirection() {
+            let to = resp.headers().get("location").and_then(|v| v.to_str().ok()).unwrap_or("").trim().to_string();
+            if !is_url(&to) || to == url {
+                return Err(crate::privacy::refused(&url, "it leads to another address"));
+            }
+            url = to;
+            continue;
+        }
         let header = |name: &str| {
             resp.headers().get(name).and_then(|v| v.to_str().ok()).map(|v| v.trim().to_string())
         };
@@ -373,7 +441,13 @@ pub fn open_url_with_timeout(
                 let last = path.rsplit('/').next().unwrap_or("");
                 last.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).filter(|e| e.len() <= 5)
             });
-        let pipe = spawn_pipe_with_timeout(resp.into_body().into_reader(), abort, stall_timeout);
+        let body = resp.into_body().into_reader();
+        // A broadcast comes only as fast as it is played: gathering would just delay it.
+        let pipe = if finite && crate::via::is_on() {
+            spawn_pipe_ahead(body, abort, stall_timeout, AHEAD_VIA, Some(REFILL_VIA))
+        } else {
+            spawn_pipe_with_timeout(body, abort, stall_timeout)
+        };
         let source: Box<dyn MediaSource> = match metaint {
             Some(n) => Box::new(StreamSource(IcyReader::new(pipe, n, on_title))),
             None => Box::new(StreamSource(pipe)),

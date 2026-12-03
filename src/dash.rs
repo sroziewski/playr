@@ -69,7 +69,21 @@ pub fn agent_direct(https_only: bool) -> ureq::Agent {
     agent(https_only, None)
 }
 
+/// The client for one of the ways [`crate::privacy::attempts`] gives to fetch something.
+pub fn agent_for(attempt: &crate::privacy::Attempt) -> ureq::Agent {
+    agent_by(attempt, crate::via::proxy())
+}
+
+fn agent_by(attempt: &crate::privacy::Attempt, via: Option<ureq::Proxy>) -> ureq::Agent {
+    let redirects = if crate::privacy::follows_redirects(attempt) { 8 } else { 0 };
+    agent_redirects(attempt.https_only, via, redirects)
+}
+
 fn agent(https_only: bool, via: Option<ureq::Proxy>) -> ureq::Agent {
+    agent_redirects(https_only, via, 8)
+}
+
+fn agent_redirects(https_only: bool, via: Option<ureq::Proxy>, redirects: u32) -> ureq::Agent {
     // rustls is built without a bundled crypto backend; installing the pure-Rust one a second
     // time is a harmless error.
     let _ = rustls_rustcrypto::provider().install_default();
@@ -80,7 +94,8 @@ fn agent(https_only: bool, via: Option<ureq::Proxy>) -> ureq::Agent {
     config
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
-        .max_redirects(8)
+        .max_redirects(redirects)
+        .max_redirects_will_error(redirects > 0)
         .https_only(https_only)
         .user_agent("playr/0.1")
         .tls_config(ureq::tls::TlsConfig::builder().root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
@@ -91,21 +106,30 @@ fn agent(https_only: bool, via: Option<ureq::Proxy>) -> ureq::Agent {
 /// Reads a whole (small) resource, at most `limit` bytes of it.
 pub fn get_bytes(url: &str, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, String> {
     crate::via::ensure_for(url, &AtomicBool::new(false))?;
-    get_bytes_by(agent_with, url, headers, limit)
+    get_bytes_by(|a| Ok(agent_for(a)), url, headers, limit)
 }
 
 /// [`get_bytes`] that never goes via the user's server (see [`agent_direct`]).
 pub fn get_bytes_direct(url: &str, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, String> {
-    get_bytes_by(agent_direct, url, headers, limit)
+    get_bytes_by(|a| Ok(agent_direct(a.https_only)), url, headers, limit)
 }
 
-fn get_bytes_by(agent: fn(bool) -> ureq::Agent, url: &str, headers: &[(String, String)], limit: u64) -> Result<Vec<u8>, String> {
+fn get_bytes_by(
+    agent: impl Fn(&crate::privacy::Attempt) -> Result<ureq::Agent, String>,
+    url: &str,
+    headers: &[(String, String)],
+    limit: u64,
+) -> Result<Vec<u8>, String> {
     let resp = crate::privacy::fetch(url, |a| {
-        let mut req = agent(a.https_only).get(&a.url);
+        let mut req = agent(a)?.get(&a.url);
         for (name, value) in headers {
             req = req.header(name.as_str(), value.as_str());
         }
-        req.call().map_err(|e| format!("cannot download {}: {e}", short(&a.url)))
+        let resp = req.call().map_err(|e| format!("cannot download {}: {e}", short(&a.url)))?;
+        if resp.status().is_redirection() {
+            return Err(format!("{} leads to another address, which is not followed unencrypted", short(&a.url)));
+        }
+        Ok(resp)
     })?;
     let mut raw = Vec::new();
     resp.into_body()
@@ -124,6 +148,21 @@ pub fn get_text_direct(url: &str, headers: &[(String, String)], limit: u64) -> R
 /// Reads a whole (small) text resource, at most `limit` bytes of it.
 pub fn get_text(url: &str, headers: &[(String, String)], limit: u64) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&get_bytes(url, headers, limit)?).into_owned())
+}
+
+/// [`get_text`] that asks only by `route` (see [`crate::via::route`]), and not at all once the
+/// user has switched to another.
+pub fn get_text_on(route: &str, url: &str, limit: u64) -> Result<String, String> {
+    crate::via::ensure_for(url, &AtomicBool::new(false))?;
+    let agent = |a: &crate::privacy::Attempt| {
+        let via = crate::via::proxy();
+        // Both, as the switch may be turned between the two looks at it.
+        if via.is_some() == route.is_empty() || crate::via::route() != route {
+            return Err(crate::via::SWITCHED.into());
+        }
+        Ok(agent_by(a, via))
+    };
+    Ok(String::from_utf8_lossy(&get_bytes_by(agent, url, &[], limit)?).into_owned())
 }
 
 /// A URL cut down for an error message (stream addresses run to a kilobyte of query string).
@@ -149,13 +188,14 @@ pub struct HttpFetch {
 impl HttpFetch {
     /// Connects and reads the first `head` bytes, which also reveals the file's length.
     pub fn connect(url: &str, headers: &[(String, String)], head: u64) -> Result<(Self, Vec<u8>), String> {
-        crate::privacy::fetch(url, |a| Self::connect_once(&a.url, a.https_only, headers, head))
+        crate::privacy::fetch(url, |a| Self::connect_once(a, headers, head))
     }
 
-    fn connect_once(url: &str, https_only: bool, headers: &[(String, String)], head: u64) -> Result<(Self, Vec<u8>), String> {
+    fn connect_once(attempt: &crate::privacy::Attempt, headers: &[(String, String)], head: u64) -> Result<(Self, Vec<u8>), String> {
+        let url = attempt.url.as_str();
         let mut fetch = Self {
             via: crate::via::is_on(),
-            agent: agent_with(https_only),
+            agent: agent_for(attempt),
             url: std::sync::Mutex::new(url.to_string()),
             origin: url.to_string(),
             headers: headers.to_vec(),
@@ -381,7 +421,13 @@ impl Read for RangeSource {
         }
         if self.pipe.is_none() {
             let reader = ChunkedReader::new(self.fetch.clone(), self.pos, self.chunk_size, self.abort.clone());
-            self.pipe = Some((net::spawn_pipe(reader, self.abort.clone()), self.pos));
+            let abort = self.abort.clone();
+            let pipe = if crate::via::is_on() {
+                net::spawn_pipe_ahead(reader, abort, net::DEFAULT_STALL_TIMEOUT, net::AHEAD_VIA, Some(net::REFILL_VIA))
+            } else {
+                net::spawn_pipe(reader, abort)
+            };
+            self.pipe = Some((pipe, self.pos));
         }
         let mut scratch = [0u8; 8192];
         loop {

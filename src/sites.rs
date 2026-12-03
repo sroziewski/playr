@@ -194,6 +194,65 @@ pub fn parse_page(json: &str) -> Result<Page, String> {
     Ok(Page { site, title, duration, headers, formats, only_unplayable })
 }
 
+/// Pages of xnxx and xvideos, which carry direct links to their files.
+pub fn has_direct_links(url: &str) -> bool {
+    let Some(host) = crate::privacy::host_of(url.trim()) else { return false };
+    let host = host.to_ascii_lowercase();
+    ["xnxx.com", "xvideos.com"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+/// The files a page at `url` links to (`…/video_360p.mp4?…`), for when yt-dlp, which looks for
+/// them in the page's script, finds none.
+pub fn parse_direct_links(html: &str, url: &str) -> Page {
+    let meta = |name: &str| -> Option<String> {
+        let at = html.find(&format!("property=\"{name}\""))?;
+        let (between, rest) = html[at..].split_once("content=\"")?;
+        if between.contains('>') {
+            return None;
+        }
+        Some(rest.split('"').next()?.trim().to_string()).filter(|s| !s.is_empty())
+    };
+    let mut formats: Vec<Format> = Vec::new();
+    for link in html.split(['"', '\'']).filter(|l| l.starts_with("https://")) {
+        let Some((_, name)) = link.split_once("/video_") else { continue };
+        let Some((height, after)) = name.split_once("p.mp4") else { continue };
+        if !(after.is_empty() || after.starts_with(['?', '#'])) {
+            continue;
+        }
+        let Ok(height) = height.parse::<u32>() else { continue };
+        if height > 0 && formats.iter().all(|f| f.height != Some(height)) {
+            formats.push(Format {
+                id: format!("{height}p"),
+                url: link.replace("&amp;", "&"),
+                ext: Some("mp4".into()),
+                width: None,
+                height: Some(height),
+                tbr: None,
+                hls: false,
+                audio: None,
+            });
+        }
+    }
+    formats.sort_by_key(|f| f.height);
+    Page {
+        site: crate::privacy::host_of(url).unwrap_or("Web").to_string(),
+        title: meta("og:title").unwrap_or_else(|| "Video".into()).replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'"),
+        duration: meta("og:duration").and_then(|d| d.parse().ok()).filter(|d: &f64| d.is_finite() && *d > 0.0),
+        headers: vec![("Referer".into(), url.trim().to_string())],
+        formats,
+        only_unplayable: false,
+    }
+}
+
+/// The page at `url` by its direct links, given what asking for it brought; without links,
+/// `failed`: why yt-dlp could not play it.
+pub fn page_by_links(failed: String, html: Result<String, String>, url: &str) -> Result<Page, String> {
+    match html.map(|html| parse_direct_links(&html, url)) {
+        Ok(page) if !page.formats.is_empty() => Ok(page),
+        _ => Err(failed),
+    }
+}
+
 /// Why a page cannot be played, if it cannot.
 pub fn unplayable_reason(page: &Page) -> Option<String> {
     if !page.formats.is_empty() {

@@ -604,17 +604,18 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = cmd.spawn().map_err(|e| format!("cannot run {}: {e}", program.display()))?;
+    // yt-dlp writes in the system's code page, which need not be UTF-8.
     let mut stdout = child.stdout.take().expect("piped");
     let mut stderr = child.stderr.take().expect("piped");
     let out = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stdout.read_to_string(&mut s);
-        s
+        let mut s = Vec::new();
+        let _ = stdout.read_to_end(&mut s);
+        String::from_utf8_lossy(&s).into_owned()
     });
     let err = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = stderr.read_to_string(&mut s);
-        s
+        let mut s = Vec::new();
+        let _ = stderr.read_to_end(&mut s);
+        String::from_utf8_lossy(&s).into_owned()
     });
     let started = Instant::now();
     let status = loop {
@@ -635,14 +636,22 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
     } else {
         let line = stderr.lines().rev().find(|l| l.contains("ERROR")).or(stderr.lines().rev().find(|l| !l.trim().is_empty()));
         if via.is_some() && stderr.contains("not a bot") {
-            return Err("YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server".into());
+            return Err(if args.contains(&"--cookies") {
+                "YouTube refuses your server: the cookies file in the Via server window no longer works there. Export a fresh one from your browser, or untick Via server".into()
+            } else {
+                "YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server".into()
+            });
         }
         Err(line.map_or_else(|| format!("yt-dlp failed ({status})"), |l| l.trim().trim_start_matches("ERROR: ").to_string()))
     }
 }
 
 fn ask(exe: &Path, url: &str, js_runtime: Option<&str>, cookies: Option<&Path>, abort: &AtomicBool) -> Result<Video, String> {
-    let mut args = vec!["-J", "--no-playlist", "--no-warnings", "--no-progress", "--ignore-no-formats-error"];
+    let mut args = vec!["-J", "--no-playlist", "--no-warnings", "--no-progress"];
+    // It would turn YouTube's refusal of the server into a video without formats.
+    if !crate::via::is_on() {
+        args.push("--ignore-no-formats-error");
+    }
     if let Some(runtime) = js_runtime {
         args.extend(["--js-runtimes", runtime]);
     }

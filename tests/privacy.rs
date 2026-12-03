@@ -239,70 +239,96 @@ fn strict_fetch_stops_after_https_and_says_why() {
 }
 
 /// The catalogue's stations without https; every other address follows the setting.
-const PLAIN_STATIONS: [&str; 5] = [
-    "http://stream3.polskieradio.pl:8918/",
-    "http://stream3.polskieradio.pl:8908/",
-    "http://stream.radiopik.pl:9004/",
-    "http://213.184.18.156:8000/",
-    "http://51.68.135.155/stream",
-];
+fn plain_stations() -> Vec<&'static str> {
+    let urls: Vec<&str> = playr::radio::sections().flat_map(|s| s.stations).filter(|s| s.plain).map(|s| s.url).collect();
+    assert!(urls.len() > 20, "{urls:?}");
+    urls
+}
 
-#[test]
-fn a_station_without_https_is_tried_encrypted_and_then_unencrypted_when_strict() {
-    assert!(privacy::https_only(), "the setting starts on");
+/// What to do with a station without https: its own address, at once, redirects not followed.
+fn check_plain_stations(strict: bool) {
+    assert_eq!(privacy::https_only(), strict);
     let mut bad = Vec::new();
-    for url in PLAIN_STATIONS {
+    for url in plain_stations() {
         let secure = url.replacen("http://", "https://", 1);
-        let both = vec![attempt(&secure, true), attempt(url, false)];
-        expect!(bad, privacy::attempts(url) == both, "{url}: {:?}", privacy::attempts(url));
-        let (result, seen) = fetch_with(url, &[(url, Ok("plain body"))]);
-        expect!(bad, (&result, &seen) == (&Ok("plain body".to_string()), &both), "{url}: {result:?} {seen:?}");
+        let only = vec![attempt(url, false)];
         let (result, seen) = fetch_with(url, &[(&secure, Ok("encrypted body")), (url, Ok("plain body"))]);
-        expect!(bad, result == Ok("encrypted body".to_string()) && seen == both[..1], "{url}, https answers: {result:?} {seen:?}");
-        let (result, seen) = fetch_with(url, &[(&secure, Err("no https")), (url, Err("not there"))]);
-        expect!(bad, result == Err("no https".to_string()) && seen == both, "{url}, nothing answers: {result:?} {seen:?}");
+        expect!(bad, result == Ok("plain body".to_string()) && seen == only, "{url}: {result:?} {seen:?}");
+        let (result, seen) = fetch_with(url, &[(url, Err("not there"))]);
+        expect!(bad, result == Err("not there".to_string()) && seen == only, "{url}, nothing answers: {result:?} {seen:?}");
         expect!(bad, is_unencrypted(url), "{url} plays without the note");
         let spaced = format!("  {url}\n");
-        expect!(bad, privacy::attempts(&spaced) == both, "{spaced:?}: {:?}", privacy::attempts(&spaced));
+        expect!(bad, privacy::attempts(&spaced) == only, "{spaced:?}: {:?}", privacy::attempts(&spaced));
+        expect!(bad, privacy::follows_redirects(&only[0]) != strict, "{url}: redirects followed, strict {strict}");
     }
     finish(bad);
 }
 
 #[test]
+fn a_station_without_https_is_asked_at_once_at_its_own_address_when_strict() {
+    check_plain_stations(true);
+}
+
+#[test]
+fn a_station_without_https_is_asked_at_once_with_the_setting_off_too_and_may_redirect() {
+    if !in_child("a_station_without_https_is_asked_at_once_with_the_setting_off_too_and_may_redirect", vec![]) {
+        return;
+    }
+    privacy::set_https_only(false);
+    check_plain_stations(false);
+}
+
+#[test]
+fn redirects_of_every_other_address_are_followed() {
+    assert!(privacy::https_only(), "the setting starts on");
+    let mut bad = Vec::new();
+    for url in ["https://radio.example/live", "http://127.0.0.1:8000/live", "http://radio.example/live"] {
+        for attempt in attempts_with(url, true).into_iter().chain(attempts_with(url, false)) {
+            expect!(bad, privacy::follows_redirects(&attempt), "{attempt:?}");
+        }
+    }
+    finish(bad);
+}
+
+/// Spellings close to a station's address; none is in the catalogue.
+fn near(url: &str) -> Vec<String> {
+    let rest = url.strip_prefix("http://").unwrap();
+    let (authority, path) = rest.split_at(rest.find('/').unwrap());
+    let host = authority.split(':').next().unwrap();
+    let mut found = vec![
+        format!("http://{authority}{path}x"),
+        format!("http://{authority}{path}?x=1"),
+        format!("http://{authority}{path}#x"),
+        format!("http://{authority}//{}", &path[1..]),
+        format!("http://{authority}/x/..{path}"),
+        format!("http://{host}:1{path}"),
+        format!("http://{host}.{}{path}", &authority[host.len()..]),
+        format!("http://user@{authority}{path}"),
+        format!("http://{authority}@other.example{path}"),
+        format!("http://{host}.other.example{path}"),
+        format!("http://other.example/{url}"),
+        format!("http://x{authority}{path}"),
+        format!("HTTP://{authority}{path}"),
+    ];
+    if authority == host {
+        found.push(format!("http://{host}:80{path}"));
+    } else {
+        found.push(format!("http://{host}{path}"));
+    }
+    if host.contains(|c: char| c.is_ascii_lowercase()) {
+        found.push(format!("http://{}{path}", authority.to_uppercase()));
+    }
+    found
+}
+
+#[test]
 fn addresses_near_a_station_without_https_are_still_refused_when_strict() {
     assert!(privacy::https_only(), "the setting starts on");
-    let mut cases: Vec<String> = [
-        "http://51.68.135.155/",
-        "http://51.68.135.155",
-        "http://51.68.135.155/stream/",
-        "http://51.68.135.155/stream2",
-        "http://51.68.135.155/Stream",
-        "http://51.68.135.155/stream?x=1",
-        "http://51.68.135.155/stream#x",
-        "http://51.68.135.155/a/../stream",
-        "http://51.68.135.155/%73tream",
-        "http://51.68.135.155:80/stream",
-        "http://51.68.135.155:8000/stream",
-        "http://user@51.68.135.155/stream",
-        "http://51.68.135.155@other.example/stream",
-        "http://51.68.135.155.other.example/stream",
-        "http://other.example/http://51.68.135.155/stream",
-        "http://51.68.135.156/stream",
-        "http://stream3.polskieradio.pl:8918",
-        "http://stream3.polskieradio.pl:8919/",
-        "http://stream3.polskieradio.pl/",
-        "http://STREAM3.polskieradio.pl:8918/",
-        "http://stream3.polskieradio.pl.:8918/",
-        "http://stream4.polskieradio.pl:8918/",
-        "HTTP://stream.radiopik.pl:9004/",
-        "http://stream.radiopik.pl:9004//",
-    ]
-    .map(String::from)
-    .into();
+    let mut cases: Vec<String> = plain_stations().into_iter().flat_map(near).collect();
     // Stations with an http address that do answer https, and so are not exempt.
     let others: Vec<String> = playr::radio::sections()
         .flat_map(|s| s.stations)
-        .filter(|s| s.url.starts_with("http://") && !PLAIN_STATIONS.contains(&s.url))
+        .filter(|s| s.url.starts_with("http://") && !s.plain)
         .map(|s| s.url.to_string())
         .collect();
     assert!(others.len() > 50, "{}", others.len());
@@ -320,7 +346,7 @@ fn addresses_near_a_station_without_https_are_still_refused_when_strict() {
 
 #[test]
 fn the_https_form_of_a_station_without_https_stays_encrypted_only() {
-    for url in PLAIN_STATIONS {
+    for url in plain_stations() {
         let secure = url.replacen("http://", "https://", 1);
         assert_eq!(privacy::attempts(&secure), [attempt(&secure, true)]);
     }

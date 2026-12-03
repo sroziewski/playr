@@ -18,9 +18,12 @@ fn all_stations() -> Vec<(&'static Section, &'static Station)> {
     sections().flat_map(|s| s.stations.iter().map(move |st| (s, st))).collect()
 }
 
-/// 30 genres and the Russian section of 20 each, and the Polish groups.
+/// The genres that have 19 stations; the others have 20.
+const OF_NINETEEN: [&str; 5] = ["Trance", "Chillout & Ambient", "Blues", "Punk", "K-Pop & J-Pop"];
+
+/// 30 genres and the Russian section, and the Polish groups.
 fn all_by_size() -> usize {
-    30 * 20 + 20 + POLISH.iter().map(|s| s.stations.len()).sum::<usize>()
+    30 * 20 - OF_NINETEEN.len() + 20 + POLISH.iter().map(|s| s.stations.len()).sum::<usize>()
 }
 
 fn names(found: Vec<(&'static Section, &'static Station)>) -> Vec<(&'static str, &'static str)> {
@@ -36,12 +39,13 @@ const HUMOR_FM_BY: &str = "Юмор FM Беларусь (Humor FM Belarus)";
 // ---- catalog shape (criterion 4) ----
 
 #[test]
-fn there_are_thirty_genres_of_twenty_stations_each() {
+fn there_are_thirty_genres_of_twenty_stations_each_but_five_of_nineteen() {
     let sizes: Vec<(&str, usize)> = GENRES.iter().map(|g| (g.name, g.stations.len())).collect();
 
     assert_eq!(GENRES.len(), 30, "genres: {sizes:?}");
-    let wrong: Vec<&(&str, usize)> = sizes.iter().filter(|(_, n)| *n != 20).collect();
-    assert_eq!(wrong, Vec::<&(&str, usize)>::new(), "genres without exactly 20 stations");
+    let size = |name: &str| if OF_NINETEEN.contains(&name) { 19 } else { 20 };
+    let wrong: Vec<&(&str, usize)> = sizes.iter().filter(|(name, n)| *n != size(name)).collect();
+    assert_eq!(wrong, Vec::<&(&str, usize)>::new(), "genres of another size");
     for genre in ["Latin", "Disco", "Punk", "Hardstyle", "Synthwave & New Wave", "Lounge", "Gospel & Christian", "Soundtracks", "K-Pop & J-Pop", "World & Celtic"] {
         assert_eq!(sizes.iter().filter(|(name, _)| *name == genre).count(), 1, "{genre}");
     }
@@ -106,20 +110,79 @@ fn no_station_is_there_twice_under_two_spellings_of_its_address() {
 
 #[test]
 fn only_stations_with_an_http_address_are_marked_as_without_https() {
-    let plain: Vec<(&str, &str)> = all_stations().iter().filter(|(_, s)| s.plain).map(|(_, s)| (s.name, s.url)).collect();
-    assert_eq!(
-        plain,
-        [
-            ("Polskie Radio Kierowców", "http://stream3.polskieradio.pl:8918/"),
-            ("Polskie Radio dla Zagranicy", "http://stream3.polskieradio.pl:8908/"),
-            ("Radio PiK (Bydgoszcz)", "http://stream.radiopik.pl:9004/"),
-            ("Radio UWM FM (Olsztyn)", "http://213.184.18.156:8000/"),
-            ("Radio Maryja", "http://51.68.135.155/stream"),
-        ]
-    );
     for (_, station) in all_stations() {
         assert_eq!(is_plain(station.url), station.plain, "{}", station.url);
+        if station.plain {
+            assert!(station.url.starts_with("http://"), "{}", station.url);
+            assert!(!is_plain(&station.url.replacen("http://", "https://", 1)), "{}", station.url);
+        }
     }
+}
+
+/// All that may be played unencrypted under "Encrypted connections only". Marking a station is a
+/// decision about that, made for each: it belongs in this list too.
+const EXEMPT: [&str; 51] = [
+    "http://streaming5.elitecomunicacion.es:8082/live.mp3",
+    "http://live.radiokiss.gr/kissfm1006hq.mp3",
+    "http://78.129.202.200:8040/;",
+    "http://74.208.89.18:8000/SLCR_highdef.mp3;",
+    "http://usa17.fastcast4u.com:5508/stream",
+    "http://kathy.torontocast.com:2690/stream",
+    "http://stream1.dancewave.online:8080/dance.mp3",
+    "http://stream1.dancewave.online:8080/retrodance.mp3",
+    "http://ibizaglobalradio.streaming-pro.com:8024/",
+    "http://stream.cdm-chillout.com:8012/stream-mp3-Deep",
+    "http://orion.shoutca.st:8750/",
+    "http://shoutcast1.hardcoreradio.nl/",
+    "http://fr2.1mix.co.uk:9000/320b",
+    "http://live.trance.ie:8000/stream",
+    "http://213.251.190.165/puls90HD.mp3",
+    "http://au.bassdrive.co:8000/",
+    "http://trace.dnbradio.com:8000/dnbradio_darkstep.mp3",
+    "http://radio.dutchdelite.nl:8000/dnb",
+    "http://79.111.14.76:8000/drumbass",
+    "http://edge126.rdsnet.ro:84/profm/chillfm.mp3",
+    "http://79.111.14.76:8004/texasblues",
+    "http://18303.live.streamtheworld.com/SP_R2406394_SC",
+    "http://cast3.my-control-panel.com:8170/stream",
+    "http://26343.live.streamtheworld.com:3690/977_JAMZ_SC",
+    "http://n09.radiojar.com/c1912tk5rtzuv",
+    "http://185.32.188.17:8097/stream",
+    "http://radio.rastapuls.com:8000/rastapuls",
+    "http://51.255.235.165:5528/stream",
+    "http://streams.greenhost.nl:8080/barok",
+    "http://15113.live.streamtheworld.com:3690/977_COUNTRY_SC",
+    "http://tuner.country108.com/;",
+    "http://ice.stream101.com:9016/stream",
+    "http://29318.live.streamtheworld.com:3690/977_OLDIES_SC",
+    "http://162.244.81.98:8140/listen",
+    "http://adas.poptarisznya.hu:8200/oldies.mp3",
+    "http://nostalgie128.streaming.rs:9250/",
+    "http://live.humorfm.by:8000/veseloeradio",
+    "http://stream4.nadaje.com:9212/radiokatowice",
+    "http://stream4.nadaje.com:11986/prs",
+    "http://stream4.nadaje.com:8578/poznan",
+    "http://stream3.nadaje.com:9116/radiokrakow",
+    "http://stream4.nadaje.com:9776/RKKultura",
+    "http://stream4.nadaje.com:13332/offradiokrakow",
+    "http://stream6.nadaje.com:8502/",
+    "http://stream.radiopik.pl:9004/",
+    "http://stream4.nadaje.com:9240/prw",
+    "http://stream4.nadaje.com:9230/rwkultura",
+    "http://stream4.nadaje.com:10334/",
+    "http://stream2.nadaje.com:11140/rdc",
+    "http://stream3.nadaje.com:8200/szczecinfm",
+    "http://213.184.18.156:8000/",
+];
+
+#[test]
+fn exactly_these_stations_may_be_played_unencrypted() {
+    let marked: HashSet<&str> = all_stations().iter().filter(|(_, s)| s.plain).map(|(_, s)| s.url).collect();
+    let exempt = HashSet::from(EXEMPT);
+    let mut added: Vec<&&str> = marked.difference(&exempt).collect();
+    let mut gone: Vec<&&str> = exempt.difference(&marked).collect();
+    (added.sort(), gone.sort());
+    assert!(added.is_empty() && gone.is_empty(), "newly marked: {added:?}\nno longer marked: {gone:?}");
 }
 
 #[test]
@@ -260,7 +323,7 @@ fn search_results_follow_the_menu_order() {
 fn find_by_url_returns_the_section_and_station() {
     let cases = [
         ("http://stream.deep.radio/hd", ("Techno", "Deep Radio")),
-        ("http://pub0101.101.ru:8000/stream/air/aac/64/102", (RUSSIAN_NAME, HUMOR_FM)),
+        ("https://pub0101.101.ru/stream/air/aac/64/102", (RUSSIAN_NAME, HUMOR_FM)),
         ("http://icy.unitedradio.it/VirginRock80.mp3", ("Classic Rock", "Virgin Radio Rock '80")),
     ];
     let mut bad = Vec::new();
@@ -299,7 +362,7 @@ fn find_by_url_returns_none_for_an_unknown_address() {
 fn section_contains_its_own_stations_only() {
     let techno = GENRES.iter().find(|g| g.name == "Techno").expect("a Techno genre");
     let deep_radio = "http://stream.deep.radio/hd";
-    let humor_fm = "http://pub0101.101.ru:8000/stream/air/aac/64/102";
+    let humor_fm = "https://pub0101.101.ru/stream/air/aac/64/102";
 
     assert!(techno.contains(deep_radio));
     assert!(RUSSIAN.contains(humor_fm));

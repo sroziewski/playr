@@ -7,7 +7,9 @@ use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use playr::net::{DEFAULT_STALL_TIMEOUT, IcyReader, PipeReader, TitleCallback, spawn_pipe, spawn_pipe_with_timeout};
+use playr::net::{
+    AHEAD_VIA, DEFAULT_STALL_TIMEOUT, IcyReader, PipeReader, REFILL_VIA, Refill, TitleCallback, spawn_pipe, spawn_pipe_ahead, spawn_pipe_with_timeout,
+};
 
 /// Audio bytes whose value depends on the position, so dropped, repeated or reordered bytes
 /// show up. 0xFF never occurs, so audio can not be mistaken for a metadata length either.
@@ -242,6 +244,228 @@ mod icy_reader {
         assert_eq!(first, audio(METAINT, 1));
         assert_eq!(rest, audio(5, 2));
         assert_eq!(*titles.lock().unwrap(), ["After Empty Read"]);
+    }
+}
+
+mod gathering {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
+    const STALL: Duration = Duration::from_secs(30);
+    const PIECE: usize = 8192;
+
+    /// A body that is whatever the test sends, as it is sent, and ends when the sender is gone.
+    struct Fed {
+        rx: Receiver<std::io::Result<Vec<u8>>>,
+        left: Cursor<Vec<u8>>,
+        taken: Arc<AtomicUsize>,
+    }
+
+    impl Read for Fed {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.left.read(buf)?;
+            if n > 0 {
+                self.taken.fetch_add(n, Ordering::SeqCst);
+                return Ok(n);
+            }
+            match self.rx.recv() {
+                Err(_) => Ok(0),
+                Ok(Err(e)) => Err(e),
+                Ok(Ok(bytes)) => {
+                    self.left = Cursor::new(bytes);
+                    self.read(buf)
+                }
+            }
+        }
+    }
+
+    type Feed = Sender<std::io::Result<Vec<u8>>>;
+
+    fn pipe(pieces: usize, refill: Option<Refill>) -> (Feed, PipeReader, Arc<AtomicBool>, Arc<AtomicUsize>) {
+        let (tx, rx) = channel();
+        let (abort, taken) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let body = Fed { rx, left: Cursor::new(Vec::new()), taken: taken.clone() };
+        (tx, spawn_pipe_ahead(body, abort.clone(), STALL, pieces, refill), abort, taken)
+    }
+
+    fn refill(bytes: usize, at_most: Duration) -> Option<Refill> {
+        Some(Refill { bytes, at_most })
+    }
+
+    /// Reads once on another thread, so that the test can watch whether it waits.
+    fn read_once(mut reader: PipeReader, size: usize) -> std::thread::JoinHandle<(PipeReader, std::io::Result<Vec<u8>>)> {
+        std::thread::spawn(move || {
+            let mut buf = vec![0; size];
+            let got = reader.read(&mut buf).map(|n| buf[..n].to_vec());
+            (reader, got)
+        })
+    }
+
+    /// [`read_once`], returned when it is already waiting with nothing there.
+    fn reading_dry(reader: PipeReader, size: usize) -> std::thread::JoinHandle<(PipeReader, std::io::Result<Vec<u8>>)> {
+        let reading = read_once(reader, size);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!reading.is_finished(), "nothing was there and it was read");
+        reading
+    }
+
+    /// A little may have come before the first read.
+    #[test]
+    fn at_the_start_it_gathers_though_a_little_is_there_already() {
+        let (feed, reader, _, taken) = pipe(64, refill(30_000, STALL));
+        feed.send(Ok(audio(100, 1))).unwrap();
+        while taken.load(Ordering::SeqCst) < 100 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let reading = read_once(reader, 10);
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!reading.is_finished(), "100 of 30,000 bytes were enough");
+        drop(feed);
+    }
+
+    #[test]
+    fn what_is_gathered_over_the_users_server_is_a_mebibyte_or_two_and_a_half_seconds() {
+        assert_eq!((REFILL_VIA.bytes, REFILL_VIA.at_most), (1_048_576, Duration::from_millis(2500)));
+        assert_eq!(AHEAD_VIA * PIECE, 16 * 1_048_576);
+    }
+
+    #[test]
+    fn the_bytes_come_through_unchanged_and_in_order_however_they_are_read() {
+        let body = audio(300_007, 5);
+        for (case, pieces, refill, buf) in [
+            ("no gathering", 256, None, 1000),
+            ("gathering more than there is", 2048, refill(1 << 20, STALL), 1000),
+            ("gathering again and again", 2048, refill(20_000, Duration::from_millis(50)), 7),
+            ("few pieces", 2, refill(10_000, Duration::from_millis(50)), 100_000),
+            ("more to gather than may be held", 1, refill(1 << 20, Duration::from_millis(5)), 8192),
+        ] {
+            let source = Dribble { inner: Cursor::new(body.clone()), max: 5000 };
+            let mut reader = spawn_pipe_ahead(source, Arc::new(AtomicBool::new(false)), STALL, pieces, refill);
+            let (got, end) = read_all(&mut reader, buf);
+            assert!(end.is_ok(), "{case}: {end:?}");
+            assert!(got == body, "{case}: {} of {} bytes, or other ones", got.len(), body.len());
+        }
+    }
+
+    #[test]
+    fn reading_waits_until_enough_is_there() {
+        let (feed, reader, _, _) = pipe(64, refill(30_000, STALL));
+        let reading = reading_dry(reader, 100);
+        feed.send(Ok(audio(20_000, 1))).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!reading.is_finished(), "20,000 of 30,000 bytes were enough");
+
+        feed.send(Ok(audio(10_000, 2))).unwrap();
+
+        let (_, got) = reading.join().unwrap();
+        assert_eq!(got.unwrap(), audio(20_000, 1)[..100]);
+    }
+
+    #[test]
+    fn reading_waits_no_longer_than_it_may() {
+        let (feed, reader, _, _) = pipe(64, refill(30_000, Duration::from_millis(600)));
+        let started = Instant::now();
+        let reading = reading_dry(reader, 100);
+        feed.send(Ok(audio(20_000, 1))).unwrap();
+        let (_, got) = reading.join().unwrap();
+        let waited = started.elapsed();
+        assert_eq!(got.unwrap(), audio(20_000, 1)[..100]);
+        assert!((Duration::from_millis(600)..Duration::from_secs(5)).contains(&waited), "{waited:?}");
+    }
+
+    #[test]
+    fn it_gathers_only_when_the_download_was_outrun_and_then_again() {
+        let (feed, reader, _, _) = pipe(64, refill(16_000, STALL));
+        feed.send(Ok(audio(16_000, 1))).unwrap();
+        let (mut reader, _) = read_once(reader, 1).join().unwrap();
+        // Enough was gathered once: what is there is read on without waiting.
+        let mut rest = vec![0; 15_999];
+        reader.read_exact(&mut rest).unwrap();
+
+        let reading = reading_dry(reader, 10);
+        feed.send(Ok(audio(5000, 2))).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(!reading.is_finished(), "it was outrun and did not gather");
+        feed.send(Ok(audio(11_000, 3))).unwrap();
+        assert_eq!(reading.join().unwrap().1.unwrap(), audio(5000, 2)[..10]);
+    }
+
+    #[test]
+    fn a_body_shorter_than_what_is_gathered_is_read_at_once() {
+        let (feed, reader, _, _) = pipe(64, refill(1 << 20, STALL));
+        feed.send(Ok(vec![1, 2, 3])).unwrap();
+        drop(feed);
+        let started = Instant::now();
+        let (mut reader, got) = read_once(reader, 10).join().unwrap();
+        assert_eq!(got.unwrap(), [1, 2, 3]);
+        assert_eq!(reader.read(&mut [0; 4]).unwrap(), 0);
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn an_empty_body_ends_at_once() {
+        let (feed, reader, _, _) = pipe(64, refill(1 << 20, STALL));
+        drop(feed);
+        let started = Instant::now();
+        assert_eq!(read_once(reader, 10).join().unwrap().1.unwrap().len(), 0);
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_failure_ends_the_wait_and_reaches_the_reader_after_the_bytes_before_it() {
+        let (feed, reader, _, _) = pipe(64, refill(1 << 20, STALL));
+        feed.send(Ok(vec![4, 5])).unwrap();
+        feed.send(Err(std::io::Error::new(ErrorKind::ConnectionReset, "reset by test"))).unwrap();
+        let started = Instant::now();
+        let (mut reader, got) = read_once(reader, 10).join().unwrap();
+        assert_eq!(got.unwrap(), [4, 5]);
+        let failed = reader.read(&mut [0; 4]).map_err(|e| (e.kind(), e.to_string()));
+        assert_eq!(failed, Err((ErrorKind::ConnectionReset, "reset by test".to_string())));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn abort_ends_the_wait() {
+        let (feed, reader, abort, _) = pipe(64, refill(1 << 20, STALL));
+        let reading = reading_dry(reader, 10);
+        feed.send(Ok(vec![4, 5])).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!reading.is_finished());
+        let started = Instant::now();
+        abort.store(true, Ordering::Relaxed);
+        let got = reading.join().unwrap().1.map_err(|e| (e.kind(), e.to_string()));
+        assert_eq!(got, Err((ErrorKind::ConnectionAborted, "stream closed".to_string())));
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        drop(feed);
+    }
+
+    #[test]
+    fn without_gathering_the_first_byte_is_read_as_it_comes() {
+        let (feed, reader, _, _) = pipe(64, None);
+        feed.send(Ok(vec![9])).unwrap();
+        let started = Instant::now();
+        assert_eq!(read_once(reader, 10).join().unwrap().1.unwrap(), [9]);
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+        drop(feed);
+    }
+
+    #[test]
+    fn no_more_is_downloaded_ahead_than_the_pieces_say() {
+        for (pieces, refill) in [(3, None), (5, refill(1 << 20, Duration::from_millis(50)))] {
+            let (feed, reader, _, taken) = pipe(pieces, refill);
+            feed.send(Ok(audio(1 << 20, 1))).unwrap();
+            // The pieces held, and one more that waits for its place.
+            let most = (pieces + 1) * PIECE;
+            let started = Instant::now();
+            while taken.load(Ordering::SeqCst) < most && started.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(taken.load(Ordering::SeqCst), most, "{pieces} pieces");
+            drop((feed, reader));
+        }
     }
 }
 

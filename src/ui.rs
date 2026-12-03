@@ -1101,18 +1101,19 @@ Click the tray icon to bring playr back").clicked() {
         ui.separator();
         let playing = status.source.as_str();
         if self.radio_query.trim().is_empty() {
-            for section in radio::sections() {
-                if radio::is_polish(section) {
-                    continue;
+            menu_scroll(ui, 190.0, |ui| {
+                // First: below the thirty genres it would be out of sight.
+                self.polish_menu(ui, playing);
+                ui.separator();
+                for section in radio::sections().filter(|s| !radio::is_polish(s)) {
+                    if std::ptr::eq(section, &radio::RUSSIAN) {
+                        ui.separator();
+                    }
+                    let current = section.contains(playing);
+                    let label = if current { format!("● {}", section.name) } else { section.name.to_string() };
+                    ui.menu_button(label, |ui| self.section_stations(ui, section, playing));
                 }
-                if std::ptr::eq(section, &radio::RUSSIAN) {
-                    ui.separator();
-                    self.polish_menu(ui, playing);
-                }
-                let current = section.contains(playing);
-                let label = if current { format!("● {}", section.name) } else { section.name.to_string() };
-                ui.menu_button(label, |ui| self.section_stations(ui, section, playing));
-            }
+            });
             return;
         }
         let found = radio::search(&self.radio_query);
@@ -1120,7 +1121,7 @@ Click the tray icon to bring playr back").clicked() {
             ui.weak("No station matches");
             return;
         }
-        egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+        menu_scroll(ui, 190.0, |ui| {
             for (section, station) in found {
                 self.station_button(ui, station, Some(section.name), playing);
             }
@@ -1131,14 +1132,16 @@ Click the tray icon to bring playr back").clicked() {
         let mark = |current: bool, name: &str| if current { format!("● {name}") } else { name.to_string() };
         let current = radio::POLISH.iter().any(|s| s.contains(playing));
         ui.menu_button(mark(current, radio::POLISH_NAME), |ui| {
-            for section in radio::POLISH {
-                ui.menu_button(mark(section.contains(playing), section.name), |ui| self.section_stations(ui, section, playing));
-            }
+            menu_scroll(ui, 60.0, |ui| {
+                for section in radio::POLISH {
+                    ui.menu_button(mark(section.contains(playing), section.name), |ui| self.section_stations(ui, section, playing));
+                }
+            });
         });
     }
 
     fn section_stations(&self, ui: &mut egui::Ui, section: &radio::Section, playing: &str) {
-        egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
+        menu_scroll(ui, 60.0, |ui| {
             for station in section.stations {
                 self.station_button(ui, station, None, playing);
             }
@@ -1350,3 +1353,10 @@ pub fn run(initial: Option<String>) -> eframe::Result {
     eframe::run_native("playr", options, Box::new(|cc| Ok(Box::new(App::new(cc, initial)))))
 }
 
+/// A menu's list, as tall as the window allows but for `other` points, with a scroll bar that
+/// is always in sight when there is more.
+fn menu_scroll(ui: &mut egui::Ui, other: f32, content: impl FnOnce(&mut egui::Ui)) {
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+    let height = (ui.ctx().content_rect().height() - other).max(120.0);
+    egui::ScrollArea::vertical().max_height(height).show(ui, content);
+}
