@@ -117,7 +117,7 @@ extern "C" fn act_as_fake_ytdlp() {
     let dir = exe.parent().expect("folder").to_path_buf();
     let Ok(script) = std::fs::read_to_string(dir.join("fake.json")) else { return };
     let script: serde_json::Value = serde_json::from_str(&script).expect("fake.json");
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = common::ytdlp_request();
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("calls.log")).unwrap();
     use std::io::Write;
     writeln!(log, "{}", args.join(" ")).unwrap();
@@ -149,17 +149,18 @@ extern "C" fn act_as_fake_ytdlp() {
 
 /// A yt-dlp stand-in: appends its arguments to `calls.log`, then fails if `fail.txt` exists
 /// and prints `info.json` otherwise.
+// After its arguments it also logs the line on its standard input: the target.
 fn fake_ytdlp(dir: &Path) -> PathBuf {
     if cfg!(windows) {
         let path = dir.join("yt-dlp.cmd");
-        let script = "@echo off\r\necho %*>>\"%~dp0calls.log\"\r\nif exist \"%~dp0fail.txt\" (\r\n  echo ERROR: [youtube] fake refused 1>&2\r\n  exit /b 1\r\n)\r\ntype \"%~dp0info.json\"\r\n";
+        let script = "@echo off\r\nsetlocal EnableDelayedExpansion\r\nset \"T=\"\r\nset /p T=\r\necho %* !T!>>\"%~dp0calls.log\"\r\nif exist \"%~dp0fail.txt\" (\r\n  echo ERROR: [youtube] fake refused 1>&2\r\n  exit /b 1\r\n)\r\ntype \"%~dp0info.json\"\r\n";
         std::fs::write(&path, script).unwrap();
         path
     } else {
         let path = dir.join("yt-dlp");
         // Shell builtins only: the child's PATH holds just the test's `bin`, so there is no
         // dirname or cat to run.
-        let script = "#!/bin/sh\nd=${0%/*}\necho \"$*\" >> \"$d/calls.log\"\nif [ -e \"$d/fail.txt\" ]; then echo 'ERROR: [youtube] fake refused' >&2; exit 1; fi\nwhile IFS= read -r line || [ -n \"$line\" ]; do printf '%s\\n' \"$line\"; done < \"$d/info.json\"\n";
+        let script = "#!/bin/sh\nd=${0%/*}\nT=\nIFS= read -r T\necho \"$* $T\" >> \"$d/calls.log\"\nif [ -e \"$d/fail.txt\" ]; then echo 'ERROR: [youtube] fake refused' >&2; exit 1; fi\nwhile IFS= read -r line || [ -n \"$line\" ]; do printf '%s\\n' \"$line\"; done < \"$d/info.json\"\n";
         std::fs::write(&path, script).unwrap();
         #[cfg(unix)]
         {
@@ -185,11 +186,12 @@ fn json_call() -> String {
 }
 
 /// The fake's calls, one argument list per line, without the quotes a shell may have added.
+// A target from the standard input is the last argument, after `--`.
 fn calls(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("calls.log"))
         .unwrap_or_default()
         .lines()
-        .map(|l| l.replace('"', "").trim().to_string())
+        .map(|l| l.replace('"', "").replace("--batch-file - ", "-- ").trim().to_string())
         .filter(|l| !l.is_empty())
         .collect()
 }

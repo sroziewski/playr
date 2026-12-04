@@ -919,11 +919,12 @@ fn resolve_page(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> Res
     let found = youtube::page_info(&asked, abort, &progress).and_then(|json| sites::parse_page(&json));
     let page = match found {
         Err(e) if sites::has_direct_links(&asked) && !abort.load(Ordering::Relaxed) && crate::via::route() == route => {
-            let html = crate::dash::get_text_on(&route, &asked, 4 << 20);
+            let get = sites::page_getter(route.clone(), abort.clone());
+            let page = sites::page_by_links(e, get(&asked), &asked, &get);
             if crate::via::route() != route {
                 return Err(crate::via::SWITCHED.into());
             }
-            sites::page_by_links(e, html, &asked)?
+            page?
         }
         found => found?,
     };

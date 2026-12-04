@@ -48,3 +48,23 @@ fn a_history_entry_is_disabled_only_for_a_local_file_known_to_be_gone() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn the_window_title_is_only_playr_while_via_is_on_or_nothing_plays() {
+    let cases = [
+        ("nothing playing, via off", "", false, "playr"),
+        ("nothing playing, via on", "", true, "playr"),
+        ("a title, via off", "Video", false, "Video — playr"),
+        ("a title, via on", "Video", true, "playr"),
+        ("a title with other letters, via off", "Żółw: część 2", false, "Żółw: część 2 — playr"),
+        ("a title with other letters, via on", "Żółw: część 2", true, "playr"),
+    ];
+    let mut bad = Vec::new();
+    for (case, title, via_on, expected) in cases {
+        let actual = playr::ui::window_title(title, via_on);
+        if actual != expected {
+            bad.push(format!("{case}: window_title({title:?}, {via_on}) = {actual:?}, expected {expected:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

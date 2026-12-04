@@ -17,6 +17,12 @@ use crate::hls::{self, Location};
 
 /// The tallest picture picked by default: decoding more is too slow in software.
 pub const DEFAULT_MAX_HEIGHT: u32 = 1080;
+/// The same over the user's server, which may be too slow for more.
+pub const DEFAULT_MAX_HEIGHT_VIA: u32 = 720;
+
+fn default_max_height() -> u32 {
+    if crate::via::is_on() { DEFAULT_MAX_HEIGHT_VIA } else { DEFAULT_MAX_HEIGHT }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Format {
@@ -60,10 +66,12 @@ impl Page {
     /// The best format no taller than [`DEFAULT_MAX_HEIGHT`] (a format of unknown height
     /// counts as fitting), or the smallest one if all are taller.
     pub fn default_format(&self) -> Option<&Format> {
+        // Over the user's server the limit is DEFAULT_MAX_HEIGHT_VIA instead.
+        let tallest = default_max_height();
         self.formats
             .iter()
             .rev()
-            .find(|f| f.height.is_none_or(|h| h <= DEFAULT_MAX_HEIGHT))
+            .find(|f| f.height.is_none_or(|h| h <= tallest))
             .or_else(|| self.formats.first())
     }
 
@@ -244,13 +252,81 @@ pub fn parse_direct_links(html: &str, url: &str) -> Page {
     }
 }
 
-/// The page at `url` by its direct links, given what asking for it brought; without links,
-/// `failed`: why yt-dlp could not play it.
-pub fn page_by_links(failed: String, html: Result<String, String>, url: &str) -> Result<Page, String> {
-    match html.map(|html| parse_direct_links(&html, url)) {
-        Ok(page) if !page.formats.is_empty() => Ok(page),
-        _ => Err(failed),
+/// Where the player of the page at `url` asks for the video's addresses, the better qualities
+/// (HLS) among them; the page itself only links to its small files.
+pub fn player_address(html: &str, url: &str) -> Option<String> {
+    let set = |name: &str| html.split_once(&format!("html5player.{name}('"))?.1.split('\'').next();
+    let id = set("setEncodedIdVideo").filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))?;
+    let number = |s: &&str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let cdn = set("setIdCdnHLS").filter(number).or_else(|| set("setIdCDN").filter(number))?;
+    Some(format!("https://{}/html5player/getvideo/{id}/{cdn}", crate::privacy::host_of(url.trim())?))
+}
+
+/// The HLS playlist in the answer of [`player_address`].
+pub fn player_hls(json: &str) -> Option<String> {
+    let answer: Value = serde_json::from_str(json).ok()?;
+    text(&answer, "hls").filter(|u| u.starts_with("https://"))
+}
+
+/// Adds the qualities of the HLS playlist found at `url`; a single file of the same height
+/// stays, as in [`parse_page`].
+pub fn add_hls(formats: &mut Vec<Format>, playlist: &str, url: &str) {
+    let Ok(hls::Playlist::Master(master)) = hls::parse(playlist, &Location::Url(url.to_string())) else { return };
+    let mut variants: Vec<_> = master.variants.iter().filter(|v| v.height.is_some_and(|h| h > 0) && hls::codecs_supported(v.codecs.as_deref())).collect();
+    // Of two of one height the better one is taken.
+    variants.sort_by_key(|v| std::cmp::Reverse(v.bandwidth));
+    for v in variants {
+        let Location::Url(address) = &v.uri else { continue };
+        if !address.starts_with("https://") || formats.iter().any(|f| f.height == v.height) {
+            continue;
+        }
+        let audio = match hls::audio_rendition(&master, v).and_then(|r| r.uri.as_ref()) {
+            Some(Location::Url(sound)) if sound.starts_with("https://") => Some(sound.clone()),
+            Some(_) => continue,
+            None => None,
+        };
+        formats.push(Format {
+            id: format!("{}p", v.height.unwrap_or_default()),
+            url: address.clone(),
+            ext: Some("mp4".into()),
+            width: v.width,
+            height: v.height,
+            tbr: (v.bandwidth > 0).then_some(v.bandwidth as f64 / 1000.0),
+            hls: true,
+            audio,
+        });
     }
+    formats.sort_by_key(|f| f.height);
+}
+
+/// Fetches a text (at most 4 MiB) for [`page_by_links`] by `route`, the one the page was
+/// opened on, even after the user switches: a switched open must ask nothing over the new one.
+/// Once `abort` is set, it asks for nothing at all.
+pub fn page_getter(route: String, abort: Arc<AtomicBool>) -> impl Fn(&str) -> Result<String, String> {
+    move |address: &str| {
+        if abort.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("cancelled".to_string());
+        }
+        crate::dash::get_text_on(&route, address, 4 << 20)
+    }
+}
+
+/// The page at `url` by its direct links and those its player gets, given what asking for it
+/// brought; without any, `failed`: why yt-dlp could not play it. `get` fetches a text.
+pub fn page_by_links(
+    failed: String,
+    html: Result<String, String>,
+    url: &str,
+    get: &dyn Fn(&str) -> Result<String, String>,
+) -> Result<Page, String> {
+    let Ok(html) = html else { return Err(failed) };
+    let mut page = parse_direct_links(&html, url);
+    if let Some(list) = player_address(&html, url).and_then(|a| get(&a).ok()).and_then(|json| player_hls(&json))
+        && let Ok(playlist) = get(&list)
+    {
+        add_hls(&mut page.formats, &playlist, &list);
+    }
+    if page.formats.is_empty() { Err(failed) } else { Ok(page) }
 }
 
 /// Why a page cannot be played, if it cannot.

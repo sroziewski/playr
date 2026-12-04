@@ -24,6 +24,26 @@ pub fn fixture(name: &str) -> PathBuf {
     path
 }
 
+/// For a program that stands in for yt-dlp: its arguments, and the target that came over its
+/// standard input (`--batch-file -`) as if it had been the last of them, after `--`.
+pub fn ytdlp_request() -> Vec<String> {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.ends_with(&["--batch-file".into(), "-".into()]) {
+        return args;
+    }
+    // As yt-dlp says.
+    eprintln!("Reading URLs from STDIN - EOF (Ctrl+Z) to end");
+    let input = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+    let targets: Vec<&str> = input.lines().collect();
+    let [target] = targets[..] else {
+        eprintln!("ERROR: {} targets on the standard input: {input:?}", targets.len());
+        std::process::exit(1);
+    };
+    args.truncate(args.len() - 2);
+    args.extend(["--".to_string(), target.to_string()]);
+    args
+}
+
 pub fn fixture_bytes(name: &str) -> Vec<u8> {
     std::fs::read(fixture(name)).expect("read fixture")
 }

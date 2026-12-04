@@ -222,8 +222,16 @@ extern "C" fn act_as_a_fake() {
     let script: Value = serde_json::from_str(&text).expect("fake.json");
     let log = dir.join(format!("{name}.log"));
     let args: Vec<String> = std::env::args().skip(1).collect();
+    write_log(&log, "arguments", &args);
+    if name == "yt-dlp" && script["reads"] == json!(false) {
+        std::thread::sleep(Duration::from_secs(60));
+        std::process::exit(1);
+    }
+    let args = if name == "ssh" { args } else { common::ytdlp_request() };
     write_log(&log, "start", &args);
     if name == "yt-dlp" {
+        // What is left, when the target did not come this way; its end, when it did.
+        write_log(&log, "input", &[std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| e.to_string())]);
         if let Some(at) = args.iter().position(|a| a == "--cookies") {
             write_log(&log, "cookies", &[std::fs::read_to_string(&args[at + 1]).expect("the cookies file")]);
         }
@@ -2275,6 +2283,249 @@ fn ytdlp_gets_the_proxy_while_via_is_on_and_nothing_while_it_is_off() {
     assert_eq!(logged("yt-dlp", "start")[2], direct);
 }
 
+/// yt-dlp run with these arguments: what came of it, the arguments it got, what it was asked as
+/// if by arguments alone.
+fn ran(args: &[&str]) -> (Result<String, String>, Vec<String>, Vec<String>) {
+    let before = logged("yt-dlp", "arguments").len();
+    let result = playr::youtube::run_quiet(&bin().join(exe_name("yt-dlp")), args, Duration::from_secs(40), &no_abort());
+    let last = |kind| logged("yt-dlp", kind).get(before).cloned().expect("yt-dlp ran");
+    (result.map(|s| s.trim().to_string()), last("arguments"), last("start"))
+}
+
+fn page_of(heights: &[Option<u32>]) -> playr::sites::Page {
+    use playr::sites::{Format, Page};
+    let formats = heights
+        .iter()
+        .map(|h| Format {
+            id: h.map_or("unknown".to_string(), |h| format!("{h}p")),
+            url: "https://cdn.invalid/v.mp4".into(),
+            ext: None,
+            width: None,
+            height: *h,
+            tbr: None,
+            hls: false,
+            audio: None,
+        })
+        .collect();
+    Page { site: "S".into(), title: "T".into(), duration: None, headers: vec![], formats, only_unplayable: false }
+}
+
+#[test]
+fn a_page_starts_at_720_at_most_while_via_is_on_and_at_1080_while_it_is_off() {
+    if !in_child("a_page_starts_at_720_at_most_while_via_is_on_and_at_1080_while_it_is_off") {
+        return;
+    }
+    let some = |heights: &[u32]| heights.iter().copied().map(Some).collect::<Vec<_>>();
+    // (the heights, the default with via off and on)
+    let cases = [
+        (some(&[240, 360, 480, 720, 1080, 1440]), Some("1080p"), Some("720p")),
+        (some(&[480, 719, 721, 1081]), Some("721p"), Some("719p")),
+        (some(&[480, 720]), Some("720p"), Some("720p")),
+        (some(&[480]), Some("480p"), Some("480p")),
+        (some(&[480, 1080]), Some("1080p"), Some("480p")),
+        (some(&[1080, 1440]), Some("1080p"), Some("1080p")),
+        (some(&[1440, 2160]), Some("1440p"), Some("1440p")),
+        (vec![Some(480), None, Some(2160)], Some("unknown"), Some("unknown")),
+        (vec![None, Some(480), Some(1080)], Some("1080p"), Some("480p")),
+        (vec![None], Some("unknown"), Some("unknown")),
+        (vec![], None, None),
+    ];
+    let mut bad = Vec::new();
+    for on in [false, true, false, true] {
+        set_via(on);
+        for (heights, off_default, on_default) in &cases {
+            let page = page_of(heights);
+            let expected = if on { *on_default } else { *off_default };
+            let default = page.default_format().map(|f| f.id.as_str());
+            expect!(bad, default == expected, "on {on}, {heights:?}: {default:?}, expected {expected:?}");
+            for id in [None, Some("gone")] {
+                let picked = page.pick(id).map(|f| f.id.as_str());
+                expect!(bad, picked == expected, "on {on}, {heights:?}, {id:?} chosen: {picked:?}");
+            }
+            for format in &page.formats {
+                let picked = page.pick(Some(&format.id)).map(|f| f.id.as_str());
+                expect!(bad, picked == Some(format.id.as_str()), "on {on}, {} chosen: {picked:?}", format.id);
+            }
+        }
+    }
+    finish(bad);
+}
+
+#[test]
+fn the_best_of_the_sites_playlist_up_to_720_is_the_default_while_via_is_on() {
+    if !in_child("the_best_of_the_sites_playlist_up_to_720_is_the_default_while_via_is_on") {
+        return;
+    }
+    let playlist = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3,RESOLUTION=1920x1080\n1080.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720\n720.m3u8\n";
+    let mut page = page_of(&[Some(240), Some(360)]);
+    playr::sites::add_hls(&mut page.formats, playlist, "https://hls.invalid/l.m3u8");
+    let all: Vec<&str> = page.formats.iter().map(|f| f.id.as_str()).collect();
+    assert_eq!(all, ["240p", "360p", "720p", "1080p"]);
+    for (on, expected) in [(false, "1080p"), (true, "720p")] {
+        set_via(on);
+        assert_eq!(page.default_format().map(|f| f.id.as_str()), Some(expected), "on {on}");
+        assert_eq!(page.pick(Some("1080p")).map(|f| f.id.as_str()), Some("1080p"), "on {on}");
+    }
+}
+
+#[test]
+fn youtube_starts_at_the_same_quality_whether_via_is_on_or_off() {
+    if !in_child("youtube_starts_at_the_same_quality_whether_via_is_on_or_off") {
+        return;
+    }
+    let video = |id: &str, height: u32| {
+        json!({ "format_id": id, "url": "https://cdn.invalid/v", "vcodec": "avc1.640028", "acodec": "none", "protocol": "https",
+                "ext": "mp4", "width": height * 16 / 9, "height": height, "fps": 25, "tbr": height })
+    };
+    let answer = json!({ "id": "aB3_-x9Zq0Y", "title": "T", "duration": 12.0, "formats": [video("136", 720), video("137", 1080)] });
+    let parsed = playr::youtube::parse_info(&answer.to_string()).expect("an answer");
+    for on in [false, true] {
+        set_via(on);
+        assert_eq!(parsed.default_video().map(|f| f.id.as_str()), Some("137"), "on {on}");
+    }
+}
+
+#[test]
+fn the_target_comes_over_the_standard_input_and_not_in_the_arguments() {
+    if !in_child("the_target_comes_over_the_standard_input_and_not_in_the_arguments") {
+        return;
+    }
+    let (_server, origin) = radio();
+    script("tunnel", origin, None);
+    let base = ["--compat-options", "no-certifi"];
+    let mut bad = Vec::new();
+    // (the target, what comes over the standard input, none when it stays in the arguments)
+    let cases = [
+        ("https://video.invalid/v?a=1&b=2", Some("https://video.invalid/v?a=1&b=2")),
+        ("https://video.invalid/żółw?q=ą", Some("https://video.invalid/%C5%BC%C3%B3%C5%82w?q=%C4%85")),
+        ("ytsearch5:one two", Some("ytsearch5:one two")),
+        ("ytsearch5:Björk Jóga", None),
+        ("ytsearch5:one #two", None),
+        ("https://żółw.invalid/v", None),
+        ("https://video.invalid/v\nhttps://other.invalid/w", None),
+    ];
+    for (target, sent) in cases {
+        let (result, arguments, asked) = ran(&["-J", "--no-warnings", "--", target]);
+        let mut expected: Vec<&str> = base.into_iter().chain(["-J", "--no-warnings"]).collect();
+        expected.extend(if sent.is_some() { ["--batch-file", "-"] } else { ["--", target] });
+        expect!(bad, result == Ok("answer".into()), "{target:?}: {result:?}");
+        expect!(bad, arguments == expected, "{target:?}: {arguments:?}, expected {expected:?}");
+        expect!(bad, asked.last().map(String::as_str) == Some(sent.unwrap_or(target)), "{target:?}: asked {asked:?}");
+    }
+    via::turn_on(server_at(HOST)).unwrap();
+    let (result, arguments, asked) = ran(&["-J", "--", "https://video.invalid/v"]);
+    let url = format!("socks5h://127.0.0.1:{}", proxy_port());
+    let via = ["--compat-options", "no-certifi", "--ignore-config", "--proxy", &url, "-J", "--batch-file", "-"];
+    expect!(bad, result == Ok("answer".into()) && arguments == via, "via on: {result:?} {arguments:?}");
+    expect!(bad, asked.last().is_some_and(|l| l == "https://video.invalid/v"), "via on: {asked:?}");
+    finish(bad);
+}
+
+#[test]
+fn a_command_without_a_target_gets_no_input_and_its_arguments_unchanged() {
+    if !in_child("a_command_without_a_target_gets_no_input_and_its_arguments_unchanged") {
+        return;
+    }
+    script("refuse", 0, None);
+    for args in [&["-U"][..], &["-J", "https://video.invalid/v"], &["--"], &["--", "a", "b"], &["-J", "--", "ytsearch5:Björk"]] {
+        let (result, arguments, _) = ran(args);
+        let expected: Vec<&str> = ["--compat-options", "no-certifi"].into_iter().chain(args.iter().copied()).collect();
+        assert_eq!((result, arguments), (Ok("answer".to_string()), expected.iter().map(|s| s.to_string()).collect()), "{args:?}");
+        assert_eq!(logged("yt-dlp", "input").last(), Some(&vec![String::new()]), "{args:?}");
+    }
+}
+
+#[test]
+fn a_ytdlp_that_never_reads_its_input_can_be_cancelled_at_once() {
+    if !in_child("a_ytdlp_that_never_reads_its_input_can_be_cancelled_at_once") {
+        return;
+    }
+    std::fs::write(bin().join("fake.json"), json!({ "reads": false }).to_string()).unwrap();
+    // More than the pipe holds.
+    let long = format!("https://video.invalid/{}", "x".repeat(1 << 20));
+    let abort = Arc::new(no_abort());
+    let set = abort.clone();
+    let setter = std::thread::spawn(move || {
+        wait_until("yt-dlp to run", STARTS, || logged("yt-dlp", "arguments").len() == 1);
+        std::thread::sleep(Duration::from_millis(300));
+        set.store(true, Ordering::Relaxed);
+        Instant::now()
+    });
+
+    let result = playr::youtube::run_quiet(&bin().join(exe_name("yt-dlp")), &["-J", "--", &long], Duration::from_secs(50), &abort);
+
+    let took = setter.join().unwrap().elapsed();
+    assert_eq!(result, Err("cancelled".to_string()));
+    assert!(took < AT_ONCE, "cancelling took {took:?}");
+    if cfg!(windows) {
+        wait_until("yt-dlp to be gone", GONE, || std::fs::remove_file(bin().join(exe_name("yt-dlp"))).is_ok());
+    }
+}
+
+#[test]
+fn an_error_of_ytdlp_is_told_as_before_without_what_it_says_of_its_input() {
+    if !in_child("an_error_of_ytdlp_is_told_as_before_without_what_it_says_of_its_input") {
+        return;
+    }
+    let mut bad = Vec::new();
+    for (error, expected) in [
+        ("ERROR: [generic] Unsupported URL: x", Some("[generic] Unsupported URL: x")),
+        ("ERROR: first\nERROR: second", Some("second")),
+        ("ERROR: the one\nafter it", Some("the one")),
+        ("yt-dlp: error: no such option: -Q", Some("yt-dlp: error: no such option: -Q")),
+        ("a reason\n\n", Some("a reason")),
+        ("", None),
+        ("a reason\nReading URLs from STDIN - EOF (Ctrl+Z) to end", Some("a reason")),
+    ] {
+        script("refuse", 0, Some(error));
+        let mut told = Vec::new();
+        // Over the standard input, and as before.
+        for args in [["-J", "--", "https://video.invalid/v"], ["-J", "--", "https://żółw.invalid/v"]] {
+            let (result, ..) = ran(&args);
+            let told_here = result.expect_err("it failed");
+            expect!(bad, !told_here.contains("Reading URLs"), "{error:?}, {args:?}: {told_here}");
+            match expected {
+                Some(expected) => expect!(bad, told_here == expected, "{error:?}, {args:?}: {told_here:?}"),
+                // The system's own words for the exit code are in brackets.
+                None => expect!(bad, told_here.starts_with("yt-dlp failed (") && told_here.ends_with(')'), "{error:?}, {args:?}: {told_here:?}"),
+            }
+            told.push(told_here);
+        }
+        expect!(bad, told[0] == told[1], "{error:?}: {told:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn no_program_the_player_starts_has_the_link_in_its_arguments() {
+    use playr::player::{Player, State};
+    if !in_child("no_program_the_player_starts_has_the_link_in_its_arguments") {
+        return;
+    }
+    let media = media_server();
+    let looked_up = lookups(&media);
+    for on in [false, true] {
+        for (what, address, answer) in &looked_up {
+            script_answers(&json!({ address.clone(): answer }), false);
+            set_via(on);
+            let before = runs_for(address);
+            let player = Player::new(Box::new(|| {}));
+            assert_eq!(play_in(&player, address), (State::Playing, None), "{what}, on {on}");
+            assert_eq!(runs_for(address), before + 1, "{what}, on {on}: yt-dlp was asked");
+            player.stop();
+        }
+    }
+    assert!(logged("ssh", "arguments").len() == 1 && logged("yt-dlp", "arguments").len() == 2 * looked_up.len());
+    for (what, address, _) in &looked_up {
+        let rest = address.split_once("://").unwrap().1;
+        for program in ["ssh", "yt-dlp"] {
+            for arguments in logged(program, "arguments") {
+                assert!(!arguments.iter().any(|a| a.contains(rest) || a.contains("aB3_-x9Zq0Y")), "{what}: {program} {arguments:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn ytdlp_does_not_run_without_the_tunnel() {
     if !in_child("ytdlp_does_not_run_without_the_tunnel") {
@@ -2322,25 +2573,43 @@ fn a_cookies_file_that_cannot_be_used_is_told_as_that_once_youtube_refuses() {
     let gone = dir.join("gone.txt");
     let other = PathBuf::from(cookie_file(&dir.join("other.txt"), &cookie_line("bank.invalid", "n", "synthetic")));
     let good = PathBuf::from(cookie_file(&dir.join("good.txt"), &cookie_line("youtube.com", "n", "synthetic")));
+    // A folder where playr's copy of the cookies is to be written.
+    let blocker = playr::cookies::ytdlp_via_copy_path().expect("a data folder");
     via::turn_on(server_at(HOST)).unwrap();
     let mut bad = Vec::new();
-    let unusable = "the cookies file in the Via server window cannot be used";
-    // (the file, what yt-dlp says, what the user must be told, whether the file is named)
+    let unusable = |why: &str| {
+        format!("YouTube refuses your server: it asks it to sign in, and the cookies file in the Via server window cannot be used ({why}). Choose another there, or untick Via server")
+    };
+    let unreadable = unusable(&format!("cannot read {}: \u{0}", gone.display()));
+    let (before_os, after_os) = unreadable.split_once('\u{0}').unwrap();
+    // (the file, whether its copy cannot be written, what yt-dlp says, what the user must be
+    // told: the whole of it, or around what the system says)
     let cases = [
-        (None, bot, BOT_WITHOUT_COOKIES, false),
-        (Some(&gone), bot, unusable, true),
-        (Some(&other), bot, unusable, true),
-        (Some(&good), bot, BOT_WITH_COOKIES, false),
-        (Some(&gone), "ERROR: [youtube] abc: Video unavailable", "Video unavailable", false),
+        (None, false, bot, BOT_WITHOUT_COOKIES.to_string()),
+        (Some(&gone), false, bot, unreadable.clone()),
+        (Some(&other), false, bot, unusable(&format!("{} has no YouTube or Google cookies", other.display()))),
+        (Some(&good), false, bot, BOT_WITH_COOKIES.to_string()),
+        (Some(&good), true, bot, unusable("playr cannot write its copy of it")),
+        (Some(&gone), false, "ERROR: [youtube] abc: Video unavailable", "[youtube] abc: Video unavailable".to_string()),
     ];
-    for (i, (file, says, told, named)) in cases.into_iter().enumerate() {
+    for (i, (file, blocked, says, told)) in cases.into_iter().enumerate() {
         script("tunnel", origin, Some(says));
         via::set_cookies(file.cloned());
+        if blocked {
+            // The copy written for an earlier case.
+            let _ = std::fs::remove_file(&blocker);
+            std::fs::create_dir_all(&blocker).unwrap();
+        } else if blocker.is_dir() {
+            std::fs::remove_dir(&blocker).unwrap();
+        }
         let (_, error) = play(&format!("https://www.youtube.com/watch?v=aB3_-x9Zq{i}Y"));
         let error = error.unwrap_or_default();
-        expect!(bad, error.contains(told), "case {i}: {error}");
-        expect!(bad, error.contains(unusable) == named, "case {i}: {error}");
-        expect!(bad, !named || error.contains(&file.unwrap().display().to_string()), "case {i}: {error}");
+        if told == unreadable {
+            let os = error.strip_prefix(before_os).and_then(|e| e.strip_suffix(after_os));
+            expect!(bad, os.is_some_and(|os| !os.is_empty()), "case {i}: {error}");
+        } else {
+            expect!(bad, error == told, "case {i}: {error:?}, expected {told:?}");
+        }
     }
     finish(bad);
 }
@@ -2531,6 +2800,35 @@ fn body_server(head: &'static str, stops_at: usize) -> (String, Arc<std::sync::a
     (url, sent)
 }
 
+/// [`body_server`] without an end, whose connection is reset once nothing more is taken from it
+/// and `reset` is set; `full` is set when nothing more is taken.
+// `gone` is set once the reset is sent.
+fn reset_server(head: &'static str, full: Arc<AtomicBool>, reset: Arc<AtomicBool>, gone: Arc<AtomicBool>) -> String {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}/sound.mp3", listener.local_addr().unwrap());
+    std::thread::spawn(move || -> Option<()> {
+        let (mut conn, _) = listener.accept().ok()?;
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            conn.read_exact(&mut byte).ok()?;
+            request.push(byte[0]);
+        }
+        conn.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n{head}\r\n").as_bytes()).ok()?;
+        conn.set_write_timeout(Some(Duration::from_secs(3))).ok()?;
+        while conn.write_all(&[7; 8192]).is_ok() {}
+        full.store(true, Ordering::SeqCst);
+        while !reset.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        socket2::SockRef::from(&conn).set_linger(Some(Duration::ZERO)).ok()?;
+        drop(conn);
+        gone.store(true, Ordering::SeqCst);
+        Some(())
+    });
+    url
+}
+
 const FILE: &str = "Content-Length: 104857600\r\n";
 /// (via on, the head: a file or a broadcast, whether the bigger buffer is used)
 const DIRECT: [(bool, &str, bool); 4] = [(false, FILE, false), (true, FILE, true), (true, "", false), (false, "", false)];
@@ -2569,20 +2867,33 @@ fn more_of_a_direct_file_is_downloaded_ahead_while_via_is_on_and_not_of_a_broadc
     }
     for (on, head, bigger) in DIRECT {
         set_via(on);
-        let (url, sent) = body_server(head, usize::MAX);
+        let (full, reset, gone) = (Arc::new(no_abort()), Arc::new(no_abort()), Arc::new(no_abort()));
+        let url = reset_server(head, full.clone(), reset.clone(), gone.clone());
         let abort = Arc::new(no_abort());
         let mut stream = playr::net::open_url(&url, abort.clone(), Box::new(|_| {})).expect("open");
         assert!(stream.source.read(&mut [0; 100]).unwrap() > 0);
-        // Until the system's own buffers, which hold a little more, are full too.
-        let mut before = 0;
-        let started = Instant::now();
-        while sent.load(Ordering::SeqCst) != before {
-            before = sent.load(Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(1000));
-            assert!(started.elapsed() < Duration::from_secs(60), "it never stops: {before} bytes");
+        wait_until("playr to take no more", Duration::from_secs(60), || full.load(Ordering::SeqCst));
+
+        // The system holds many megabytes more, or few, as it likes. With the connection reset
+        // Windows throws those away, and what can still be read is what playr itself held.
+        reset.store(true, Ordering::SeqCst);
+        wait_until("the reset to be sent", Duration::from_secs(30), || gone.load(Ordering::SeqCst));
+        let mut held = Vec::new();
+        let end = stream.source.read_to_end(&mut held).map_err(|e| e.kind());
+
+        if head == FILE {
+            assert!(end.is_err(), "on {on}: a file cut short ended as a whole one");
         }
-        assert!(before >= 2 << 20, "on {on}, {head:?}: {before} bytes");
-        assert_eq!(before >= 16 << 20, bigger, "on {on}, {head:?}: {before} bytes");
+        let least = if bigger { 16 << 20 } else { 2 << 20 };
+        // playr holds a number of pieces of at most 8 KiB, and the system may hand over some
+        // shorter: seen here 8 to 16 KiB less in 2 MiB.
+        assert!(held.len() >= least - least / 16, "on {on}, {head:?}: {} bytes", held.len());
+        // On any system: 2 MiB and what the system itself may still hand over (Linux keeps up to
+        // 6 MiB) stay below this, and the bigger buffer above it.
+        assert_eq!(held.len() >= 12 << 20, bigger, "on {on}, {head:?}: {} bytes", held.len());
+        if cfg!(windows) {
+            assert!(held.len() <= least + (1 << 20), "on {on}, {head:?}: {} bytes", held.len());
+        }
         abort.store(true, Ordering::Relaxed);
     }
 }
@@ -2830,6 +3141,93 @@ fn a_switch_while_a_page_is_asked_for_its_links_is_told_as_that() {
     assert_eq!(https_connects("www.xnxx.com"), before + 1, "asked again");
 }
 
+/// What the player hands [`playr::sites::page_by_links`] to fetch with. Over http: the player's
+/// own https addresses would need a certificate this computer trusts.
+#[test]
+fn the_page_getter_asks_by_the_pages_route_alone_and_nothing_once_stopped() {
+    if !in_child("the_page_getter_asks_by_the_pages_route_alone_and_nothing_once_stopped") {
+        return;
+    }
+    playr::privacy::set_https_only(false);
+    let address = "http://page.invalid/html5player/getvideo/ab12CD/7";
+    let asked = "page.invalid /html5player/getvideo/ab12cd/7";
+    let answer = "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"hls\":\"https:\\/\\/hls.invalid\\/l.m3u8\"}";
+    let json = r#"{"hls":"https:\/\/hls.invalid\/l.m3u8"}"#;
+    let mut bad = Vec::new();
+    // (what happens after the page was opened, whether it is stopped, the answer, the requests)
+    let cases = [
+        ("nothing", false, Ok(json.to_string()), vec![asked]),
+        ("a stop", true, Err("cancelled".to_string()), vec![]),
+        ("a switch to another server", false, Err(via::SWITCHED.to_string()), vec![]),
+        ("via turned off", false, Err(via::SWITCHED.to_string()), vec![]),
+        ("via turned on after a direct open", false, Err(via::SWITCHED.to_string()), vec![]),
+    ];
+    for (how, stopped, expected, requests) in cases {
+        let seen = new_plain_tunnel(vec![(asked, answer)]);
+        if how == "via turned on after a direct open" {
+            via::turn_off();
+        }
+        let route = via::route();
+        match how {
+            "a switch to another server" => via::turn_on(server_at("other.invalid")).unwrap(),
+            "via turned off" => via::turn_off(),
+            "via turned on after a direct open" => via::turn_on(server_at(HOST)).unwrap(),
+            _ => {}
+        }
+        let connects = connects_to("page.invalid:80");
+
+        let got = playr::sites::page_getter(route, Arc::new(AtomicBool::new(stopped)))(address);
+
+        expect!(bad, got == expected, "{how}: {got:?}, expected {expected:?}");
+        expect!(bad, *seen.lock().unwrap() == requests, "{how}: {:?}", seen.lock().unwrap());
+        let through_ssh = connects_to("page.invalid:80") - connects;
+        expect!(bad, through_ssh == requests.len(), "{how}: {through_ssh} connections through ssh");
+    }
+    finish(bad);
+}
+
+/// How often ssh was asked to connect to `target`.
+fn connects_to(target: &str) -> usize {
+    logged("ssh", "connect").iter().filter(|c| c[0] == target).count()
+}
+
+/// The player's requests as it makes them, but for https, which would need a certificate this
+/// computer trusts: the same addresses are asked over http.
+#[test]
+fn the_players_addresses_are_asked_by_the_page_s_route_alone() {
+    if !in_child("the_players_addresses_are_asked_by_the_page_s_route_alone") {
+        return;
+    }
+    playr::privacy::set_https_only(false);
+    let html = "html5player.setEncodedIdVideo('ab12CD'); html5player.setIdCDN('7');";
+    let player = "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"hls\":\"https:\\/\\/hls.invalid\\/l.m3u8\"}";
+    let list = "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\n720.m3u8\n";
+    let (first, second) = ("page.invalid /html5player/getvideo/ab12cd/7", "hls.invalid /l.m3u8");
+    let failed = || "yt-dlp failed".to_string();
+    // (when via is switched, what is asked, whether the page is found)
+    for (how, requests, found) in [("never", vec![first, second], true), ("other", vec![first], false), ("off", vec![first], false), ("before", vec![], false)] {
+        let seen = new_plain_tunnel(vec![(first, player), (second, list)]);
+        let route = via::route();
+        if how == "before" {
+            via::turn_on(server_at("other.invalid")).unwrap();
+        }
+        let get = |address: &str| {
+            let answer = playr::dash::get_text_on(&route, &address.replacen("https://", "http://", 1), 1000);
+            match how {
+                "other" => via::turn_on(server_at("other.invalid")).unwrap(),
+                "off" => via::turn_off(),
+                _ => {}
+            }
+            answer
+        };
+
+        let page = playr::sites::page_by_links(failed(), Ok(html.into()), "https://page.invalid/v", &get);
+
+        assert_eq!(*seen.lock().unwrap(), requests, "{how}");
+        assert_eq!(page.map(|p| p.formats.len()), if found { Ok(1) } else { Err(failed()) }, "{how}");
+    }
+}
+
 /// From the page's text on: the page itself would need a certificate this computer trusts.
 #[test]
 fn a_direct_link_is_fetched_by_name_through_the_tunnel() {
@@ -2838,7 +3236,8 @@ fn a_direct_link_is_fetched_by_name_through_the_tunnel() {
     }
     new_plain_tunnel(vec![]);
     let html = r#"<a href="https://cdn.invalid/x/video_240p.mp4">low</a><a href="https://cdn2.invalid/video_360p.mp4">"#;
-    let page = playr::sites::page_by_links("yt-dlp failed".into(), Ok(html.into()), "https://www.xnxx.com/v").expect("the links");
+    let none = |address: &str| panic!("asked for {address}");
+    let page = playr::sites::page_by_links("yt-dlp failed".into(), Ok(html.into()), "https://www.xnxx.com/v", &none).expect("the links");
     let best = page.default_format().expect("a format").clone();
 
     let opened = playr::sites::open(&page, &best, Arc::new(no_abort()));

@@ -1139,7 +1139,7 @@ extern "C" fn act_as_fake_ytdlp() {
     let dir = exe.parent().expect("folder").to_path_buf();
     let Ok(script) = std::fs::read_to_string(dir.join("fake.json")) else { return };
     let script: Value = serde_json::from_str(&script).expect("fake.json");
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = common::ytdlp_request();
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("calls.jsonl")).unwrap();
     use std::io::Write;
     writeln!(log, "{}", json!(args)).unwrap();

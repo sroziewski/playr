@@ -22,7 +22,7 @@ use common::{finish, fixture_bytes};
 use playr::player::{Player, State, Status};
 use playr::demux::{Demuxer, SoundOnly};
 use playr::media::{MediaInfo, Packet};
-use playr::sites::{Format, Page, SOUND_ONLY_ID, has_direct_links, is_html, is_pornhub_url, page_by_links, parse_direct_links, parse_page, unplayable_reason};
+use playr::sites::{Format, Page, SOUND_ONLY_ID, has_direct_links, is_html, add_hls, is_pornhub_url, page_by_links, parse_direct_links, parse_page, player_address, player_hls, unplayable_reason};
 use playr::youtube::Choice;
 use serde_json::{Value, json};
 
@@ -520,7 +520,7 @@ fn a_page_with_links_is_played_by_them_and_the_failure_of_yt_dlp_is_forgotten() 
     let html = r#"<meta property="og:title" content="A test clip"><meta property="og:duration" content="61">
         <a href="https://cdn.invalid/video_360p.mp4?e=1&amp;h=2"><a href="https://cdn.invalid/video_240p.mp4">"#;
 
-    let page = page_by_links("yt-dlp failed".into(), Ok(html.into()), PAGE).expect("the page has links");
+    let page = page_by_links("yt-dlp failed".into(), Ok(html.into()), PAGE, &never_asked).expect("the page has links");
 
     assert_eq!((page.site.as_str(), page.title.as_str(), page.duration), ("www.xnxx.com", "A test clip", Some(61.0)));
     assert_eq!(page.headers, [("Referer".to_string(), PAGE.to_string())]);
@@ -538,13 +538,275 @@ fn a_page_without_links_or_not_fetched_fails_as_yt_dlp_did() {
         ("not fetched", Err("cannot download the page")),
         // Were it read as a page, this would have a link.
         ("not fetched, with a link in the error", Err(r#""https://cdn.invalid/video_360p.mp4""#)),
+        ("not fetched, with a player in the error", Err(PLAYER)),
     ];
     let mut bad = Vec::new();
     for (case, html) in cases {
         let html = html.map(str::to_string).map_err(str::to_string);
-        let actual = page_by_links("[generic] refused by the test".into(), html, PAGE);
+        let actual = page_by_links("[generic] refused by the test".into(), html, PAGE, &never_asked);
         expect!(bad, actual == Err("[generic] refused by the test".to_string()), "{case}: {actual:?}");
     }
+    finish(bad);
+}
+
+/// For [`page_by_links`] of a page whose player has no address.
+fn never_asked(address: &str) -> Result<String, String> {
+    panic!("asked for {address}")
+}
+
+/// What of a page's script sets up its player.
+const PLAYER: &str = "html5player.setEncodedIdVideo('ab12CD'); html5player.setIdCDN('7'); html5player.setIdCdnHLS('31');";
+const PLAYER_ADDRESS: &str = "https://www.xnxx.com/html5player/getvideo/ab12CD/31";
+const LIST: &str = "https://hls.invalid/a/b/list.m3u8?sig=x&t=1";
+
+fn player_answer() -> String {
+    json!({ "hls": LIST, "mp4_low": "https://cdn.invalid/other.mp4" }).to_string()
+}
+
+#[test]
+fn the_players_address_is_made_of_the_videos_id_and_its_cdn() {
+    let id = "html5player.setEncodedIdVideo('ab12CD');";
+    let with = |rest: &str| format!("<script>{id} {rest}</script>");
+    let at = |cdn: &str| Some(format!("https://www.xnxx.com/html5player/getvideo/ab12CD/{cdn}"));
+    let mut cases: Vec<(String, Option<String>)> = vec![
+        (PLAYER.into(), at("31")),
+        (with("html5player.setIdCdnHLS('31');"), at("31")),
+        (with("html5player.setIdCDN('7');"), at("7")),
+        (with("html5player.setIdCdnHLS(''); html5player.setIdCDN('7');"), at("7")),
+        (with("html5player.setIdCdnHLS('../8'); html5player.setIdCDN('7');"), at("7")),
+        (with(""), None),
+        (with("html5player.setIdCDN(7);"), None),
+        (with("otherplayer.setIdCDN('7');"), None),
+        ("html5player.setIdCDN('7');".into(), None),
+        (String::new(), None),
+        ("html5player.setEncodedIdVideo('".into(), None),
+    ];
+    for cdn in ["", " 7", "-7", "7/8", "7.8", "../7", "7?x", "7#x", "7%2f", "x", "\"7\"", "٧", "7\n"] {
+        cases.push((with(&format!("html5player.setIdCDN('{cdn}');")), None));
+    }
+    for id in ["", " ab", "a/b", "../ab", "..", "a.b", "a\"b", "a?b", "a#b", "a%2fb", "a_b", "a\\b", "ąb", "a b", "a\nb"] {
+        cases.push((format!("html5player.setEncodedIdVideo('{id}'); html5player.setIdCDN('7');"), None));
+    }
+    let mut bad = Vec::new();
+    for (html, expected) in cases {
+        let actual = player_address(&html, PAGE);
+        expect!(bad, actual == expected, "{html:?}: {actual:?}, expected {expected:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn the_players_address_is_on_the_pages_own_host_and_https() {
+    let mut bad = Vec::new();
+    for (url, host) in [
+        ("https://www.xnxx.com/video-abc/a", Some("www.xnxx.com")),
+        ("http://www.xvideos.com/video1/a", Some("www.xvideos.com")),
+        ("HTTPS://WWW.XNXX.COM/video-abc", Some("www.xnxx.com")),
+        ("  https://xnxx.com/v \n", Some("xnxx.com")),
+        ("https://viewer:pw@www.xnxx.com/v", Some("www.xnxx.com")),
+        ("https://www.xnxx.com:443/v", Some("www.xnxx.com")),
+        ("https://www.xnxx.com?x=/evil.invalid/", Some("www.xnxx.com")),
+        ("www.xnxx.com/v", None),
+    ] {
+        let expected = host.map(|h| format!("https://{h}/html5player/getvideo/ab12CD/31"));
+        // Names are the same in capitals.
+        let actual = player_address(PLAYER, url).map(|a| a.replace("WWW.XNXX.COM", "www.xnxx.com"));
+        expect!(bad, actual == expected, "{url:?}: {actual:?}, expected {expected:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn the_players_answer_names_an_https_playlist_or_none() {
+    let list = Some("https://hls.invalid/list.m3u8?a=1&b=2".to_string());
+    let cases = [
+        (r#"{"hls":"https:\/\/hls.invalid\/list.m3u8?a=1&b=2"}"#, list.clone()),
+        (r#"{"mp4":"https://x.invalid/a.mp4","hls":" https://hls.invalid/list.m3u8?a=1&b=2 "}"#, list),
+        (r#"{"hls":"http://hls.invalid/list.m3u8"}"#, None),
+        (r#"{"hls":"file:///list.m3u8"}"#, None),
+        (r#"{"hls":"/list.m3u8"}"#, None),
+        (r#"{"hls":"//hls.invalid/list.m3u8"}"#, None),
+        (r#"{"hls":""}"#, None),
+        (r#"{"hls":"  "}"#, None),
+        (r#"{"hls":null}"#, None),
+        (r#"{"hls":7}"#, None),
+        (r#"{"hls":["https://hls.invalid/list.m3u8"]}"#, None),
+        (r#"{"HLS":"https://hls.invalid/list.m3u8"}"#, None),
+        ("{}", None),
+        ("[]", None),
+        ("null", None),
+        ("", None),
+        (r#"{"hls":"https://hls.invalid/list.m3u8""#, None),
+        ("<html>https://hls.invalid/list.m3u8</html>", None),
+    ];
+    let mut bad = Vec::new();
+    for (json, expected) in cases {
+        let actual = player_hls(json);
+        expect!(bad, actual == expected, "{json}: {actual:?}");
+    }
+    finish(bad);
+}
+
+fn direct(height: u32) -> Format {
+    format(&format!("{height}p"), Some(height))
+}
+
+/// A master playlist of `(attributes, address)`, after `media` lines.
+fn master(media: &str, variants: &[(&str, &str)]) -> String {
+    let lines: String = variants.iter().map(|(a, uri)| format!("#EXT-X-STREAM-INF:{a}\n{uri}\n")).collect();
+    format!("#EXTM3U\n{media}{lines}")
+}
+
+/// (height, address, kilobits a second, HLS, its sound) of the formats with the playlist added.
+fn with_hls(mut formats: Vec<Format>, playlist: &str) -> Vec<(Option<u32>, String, Option<f64>, bool, Option<String>)> {
+    add_hls(&mut formats, playlist, LIST);
+    formats.into_iter().map(|f| (f.height, f.url, f.tbr, f.hls, f.audio)).collect()
+}
+
+fn hls_at(height: u32, url: &str, kbps: f64) -> (Option<u32>, String, Option<f64>, bool, Option<String>) {
+    (Some(height), url.to_string(), Some(kbps), true, None)
+}
+
+fn file_at(height: u32) -> (Option<u32>, String, Option<f64>, bool, Option<String>) {
+    (Some(height), format!("https://cdn.example/{height}p.mp4"), None, false, None)
+}
+
+#[test]
+fn the_playlists_qualities_join_the_files_and_the_best_up_to_1080_is_the_default() {
+    let playlist = master("", &[
+        ("BANDWIDTH=1400000,RESOLUTION=854x480", "hls-480p.m3u8"),
+        ("BANDWIDTH=2600000,RESOLUTION=1280x720", "/top/hls-720p.m3u8?q=1"),
+        ("BANDWIDTH=5200000,RESOLUTION=1920x1080,CODECS=\"avc1.640028,mp4a.40.2\"", "https://other.invalid/1080.m3u8"),
+        ("BANDWIDTH=800000,RESOLUTION=640x360", "hls-360p.m3u8"),
+        ("BANDWIDTH=500000,RESOLUTION=444x250", "hls-250p.m3u8"),
+        ("BANDWIDTH=9900000,RESOLUTION=2560x1440", "hls-1440p.m3u8"),
+    ]);
+    let mut formats = vec![direct(240), direct(360)];
+
+    add_hls(&mut formats, &playlist, LIST);
+
+    let expected = |id: &str, url: &str, width: u32, height: u32, kbps: f64| Format {
+        id: id.into(),
+        url: url.into(),
+        ext: Some("mp4".into()),
+        width: Some(width),
+        height: Some(height),
+        tbr: Some(kbps),
+        hls: true,
+        audio: None,
+    };
+    assert_eq!(
+        formats,
+        [
+            direct(240),
+            expected("250p", "https://hls.invalid/a/b/hls-250p.m3u8", 444, 250, 500.0),
+            direct(360),
+            expected("480p", "https://hls.invalid/a/b/hls-480p.m3u8", 854, 480, 1400.0),
+            expected("720p", "https://hls.invalid/top/hls-720p.m3u8?q=1", 1280, 720, 2600.0),
+            expected("1080p", "https://other.invalid/1080.m3u8", 1920, 1080, 5200.0),
+            expected("1440p", "https://hls.invalid/a/b/hls-1440p.m3u8", 2560, 1440, 9900.0),
+        ]
+    );
+    assert_eq!(page(formats).default_format().map(|f| f.id.as_str()), Some("1080p"));
+}
+
+#[test]
+fn of_the_playlists_entries_only_playable_https_ones_of_a_height_count_the_best_of_each() {
+    let at = |name: &str| format!("https://hls.invalid/a/b/{name}");
+    let sound = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"s\",NAME=\"x\",DEFAULT=YES,URI=\"sound.m3u8\"\n";
+    let plain_sound = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"s\",NAME=\"x\",DEFAULT=YES,URI=\"http://hls.invalid/sound.m3u8\"\n";
+    let sound_inside = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"s\",NAME=\"x\",DEFAULT=YES\n";
+    let v480 = "BANDWIDTH=1400000,RESOLUTION=854x480";
+    let v480_sound = "BANDWIDTH=1400000,RESOLUTION=854x480,AUDIO=\"s\"";
+    let better = "BANDWIDTH=1500000,RESOLUTION=854x480";
+    let cases = [
+        ("two of one height, the better last", master("", &[(v480, "a.m3u8"), (better, "b.m3u8")]), vec![hls_at(480, &at("b.m3u8"), 1500.0)]),
+        ("two of one height, the better first", master("", &[(better, "b.m3u8"), (v480, "a.m3u8")]), vec![hls_at(480, &at("b.m3u8"), 1500.0)]),
+        ("no resolution", master("", &[("BANDWIDTH=1400000", "a.m3u8")]), vec![]),
+        ("a broken resolution", master("", &[("BANDWIDTH=1400000,RESOLUTION=854", "a.m3u8")]), vec![]),
+        ("a codec playr cannot decode", master("", &[("BANDWIDTH=1400000,RESOLUTION=854x480,CODECS=\"av01.0.04M.08\"", "a.m3u8")]), vec![]),
+        (
+            "the better of one height cannot be decoded",
+            master("", &[("BANDWIDTH=1500000,RESOLUTION=854x480,CODECS=\"vp09.00.30.08\"", "b.m3u8"), (v480, "a.m3u8")]),
+            vec![hls_at(480, &at("a.m3u8"), 1400.0)],
+        ),
+        ("http", master("", &[(v480, "http://hls.invalid/a.m3u8")]), vec![]),
+        ("the better of one height is http", master("", &[(better, "http://hls.invalid/b.m3u8"), (v480, "a.m3u8")]), vec![hls_at(480, &at("a.m3u8"), 1400.0)]),
+        (
+            "sound apart",
+            master(sound, &[(v480_sound, "a.m3u8")]),
+            vec![(Some(480), at("a.m3u8"), Some(1400.0), true, Some(at("sound.m3u8")))],
+        ),
+        ("sound apart over http", master(plain_sound, &[(v480_sound, "a.m3u8")]), vec![]),
+        ("sound apart that is inside after all", master(sound_inside, &[(v480_sound, "a.m3u8")]), vec![hls_at(480, &at("a.m3u8"), 1400.0)]),
+        ("no bandwidth", master("", &[("RESOLUTION=854x480", "a.m3u8")]), vec![(Some(480), at("a.m3u8"), None, true, None)]),
+    ];
+    let mut bad = Vec::new();
+    for (case, playlist, expected) in cases {
+        let mut all = vec![file_at(240)];
+        all.extend(expected);
+        let actual = with_hls(vec![direct(240)], &playlist);
+        expect!(bad, actual == all, "{case}: {actual:?}\n    expected {all:?}");
+    }
+    finish(bad);
+}
+
+#[test]
+fn a_height_of_nothing_is_no_quality() {
+    assert_eq!(with_hls(vec![], &master("", &[("BANDWIDTH=1400000,RESOLUTION=0x0", "a.m3u8")])), []);
+}
+
+#[test]
+fn what_is_no_list_of_qualities_changes_nothing() {
+    let media = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n";
+    let mut bad = Vec::new();
+    for text in [media, "", "#EXTM3U\n", "<html></html>", "{\"hls\":\"x\"}", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=854x480\n"] {
+        let actual = with_hls(vec![direct(240), direct(360)], text);
+        expect!(bad, actual == [file_at(240), file_at(360)], "{text:?}: {actual:?}");
+    }
+    finish(bad);
+}
+
+/// Runs [`page_by_links`] with `answers` for the addresses asked: the heights found with whether
+/// they are HLS, and the addresses in order.
+fn by_links(html: &str, answers: &[(&str, Result<String, &str>)]) -> (Result<Vec<(Option<u32>, bool)>, String>, Vec<String>) {
+    let asked = std::cell::RefCell::new(Vec::new());
+    let get = |address: &str| {
+        asked.borrow_mut().push(address.to_string());
+        answers.iter().find(|(a, _)| *a == address).map_or(Err("no such address".to_string()), |(_, r)| r.clone().map_err(str::to_string))
+    };
+    let page = page_by_links("yt-dlp failed".into(), Ok(html.into()), PAGE, &get);
+    (page.map(|p| p.formats.iter().map(|f| (f.height, f.hls)).collect()), asked.into_inner())
+}
+
+#[test]
+fn the_player_and_then_its_playlist_are_asked_and_any_failure_keeps_the_links() {
+    let links = r#"<a href="https://cdn.invalid/video_360p.mp4"><a href="https://cdn.invalid/video_240p.mp4">"#;
+    let playlist = master("", &[("BANDWIDTH=2,RESOLUTION=1280x720", "720.m3u8"), ("BANDWIDTH=1,RESOLUTION=640x360", "360.m3u8")]);
+    let (both, player_only) = (vec![PLAYER_ADDRESS, LIST], vec![PLAYER_ADDRESS]);
+    type Found = Vec<(Option<u32>, bool)>;
+    let (small, hls): (Found, Found) = (vec![(Some(240), false), (Some(360), false)], vec![(Some(360), true), (Some(720), true)]);
+    let all: Found = vec![(Some(240), false), (Some(360), false), (Some(720), true)];
+    // (what, the answers, the addresses asked, what is found beside the links, what without them)
+    let cases = [
+        ("all well", vec![(PLAYER_ADDRESS, Ok(player_answer())), (LIST, Ok(playlist.clone()))], &both, &all, Some(&hls)),
+        ("the player is not reached", vec![(PLAYER_ADDRESS, Err("refused")), (LIST, Ok(playlist.clone()))], &player_only, &small, None),
+        ("the player answers nonsense", vec![(PLAYER_ADDRESS, Ok("<html>".into())), (LIST, Ok(playlist.clone()))], &player_only, &small, None),
+        ("the player names an http playlist", vec![(PLAYER_ADDRESS, Ok(r#"{"hls":"http://hls.invalid/l.m3u8"}"#.into()))], &player_only, &small, None),
+        ("the playlist is not reached", vec![(PLAYER_ADDRESS, Ok(player_answer())), (LIST, Err("refused"))], &both, &small, None),
+        ("the playlist is nonsense", vec![(PLAYER_ADDRESS, Ok(player_answer())), (LIST, Ok("<html>".into()))], &both, &small, None),
+        ("the playlist has nothing playable", vec![(PLAYER_ADDRESS, Ok(player_answer())), (LIST, Ok(master("", &[("BANDWIDTH=1", "a.m3u8")])))], &both, &small, None),
+    ];
+    let mut bad = Vec::new();
+    for (case, answers, addresses, beside_links, without) in cases {
+        let found = by_links(&format!("{links}{PLAYER}"), &answers);
+        expect!(bad, found.0.as_ref() == Ok(beside_links) && found.1 == *addresses, "{case}, with links: {found:?}");
+        let found = by_links(PLAYER, &answers);
+        let expected = without.cloned().ok_or("yt-dlp failed".to_string());
+        expect!(bad, found.0 == expected && found.1 == *addresses, "{case}, without links: {found:?}");
+    }
+    let found = by_links(links, &[]);
+    expect!(bad, found.0 == Ok(small) && found.1.is_empty(), "no player: {found:?}");
     finish(bad);
 }
 
@@ -772,7 +1034,7 @@ extern "C" fn act_as_fake_ytdlp() {
     let dir = exe.parent().expect("folder").to_path_buf();
     let Ok(script) = std::fs::read_to_string(dir.join("fake.json")) else { return };
     let script: Value = serde_json::from_str(&script).expect("fake.json");
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = common::ytdlp_request();
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("calls.log")).unwrap();
     writeln!(log, "{}", args.join(" ")).unwrap();
     let last = args.last().cloned().unwrap_or_default();

@@ -1223,7 +1223,7 @@ impl eframe::App for App {
             self.captions = Captions::default();
         }
         self.poll_captions();
-        let title = if status.title.is_empty() { "playr".to_string() } else { format!("{} — playr", status.title) };
+        let title = window_title(&status.title, crate::via::is_on());
         if title != self.last_title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.last_title = title;
@@ -1330,6 +1330,12 @@ fn window_handle(cc: &eframe::CreationContext<'_>) -> Option<isize> {
 fn on_wayland(cc: &eframe::CreationContext<'_>) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     cc.window_handle().is_ok_and(|h| matches!(h.as_raw(), RawWindowHandle::Wayland(_)))
+}
+
+/// The window's title for what plays: just "playr" while playing via the user's server,
+/// because other programs (taskbar, Alt+Tab, window lists) can read it.
+pub fn window_title(title: &str, via_on: bool) -> String {
+    if title.is_empty() || via_on { "playr".to_string() } else { format!("{title} — playr") }
 }
 
 /// The window and taskbar icon, decoded from `assets/playr.png`.

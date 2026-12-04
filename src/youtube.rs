@@ -582,6 +582,29 @@ pub fn ytdlp_command_args<'a>(args: &[&'a str]) -> Vec<&'a str> {
     YTDLP_BASE_ARGS.iter().copied().chain(args.iter().copied()).collect()
 }
 
+/// `target` as yt-dlp is to read it from its standard input, where, unlike in its arguments,
+/// other programs cannot see it. `None` when it would be read as something else there: yt-dlp
+/// takes the input for the system's code page, whatever it is told, and ` #` for a comment.
+pub fn private_target(target: &str) -> Option<String> {
+    let mut out = String::new();
+    // Only an address itself: in a search, the words would change.
+    let scheme = |s: &str| target.get(..s.len()).is_some_and(|t| t.eq_ignore_ascii_case(s));
+    let address = scheme("https://") || scheme("http://");
+    let host_ends = target.find("://").filter(|_| address).map(|i| target[i + 3..].find(['/', '?', '#']).map_or(target.len(), |j| i + 3 + j));
+    for (i, c) in target.char_indices() {
+        if c.is_ascii() {
+            out.push(c);
+        } else if host_ends.is_some_and(|end| i >= end) {
+            let mut buf = [0; 4];
+            c.encode_utf8(&mut buf).bytes().for_each(|b| out.push_str(&format!("%{b:02X}")));
+        } else {
+            return None;
+        }
+    }
+    let comment = out.starts_with(['#', ';', ']']) || out.contains(" #");
+    (!out.is_empty() && out == out.trim() && !comment && !out.contains(|c: char| c.is_ascii_control())).then_some(out)
+}
+
 /// YouTube refuses the user's server, which asked without cookies.
 pub const NO_COOKIES_VIA: &str = "YouTube refuses your server: it asks it to sign in, to prove it is not a bot. Set a cookies file in the Via server window, or untick Via server";
 
@@ -598,8 +621,18 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
     }
     // yt-dlp's own settings file could add other cookies or another proxy.
     let args: Vec<&str> = via.iter().flat_map(|url| ["--ignore-config", "--proxy", url.as_str()]).chain(args.iter().copied()).collect();
+    let target = match args[..] {
+        [.., "--", target] => private_target(target),
+        _ => None,
+    };
+    let mut command_args = ytdlp_command_args(&args);
+    if target.is_some() {
+        command_args.truncate(command_args.len() - 2);
+        command_args.extend(["--batch-file", "-"]);
+    }
     let mut cmd = Command::new(program);
-    cmd.args(ytdlp_command_args(&args)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let input = if target.is_some() { Stdio::piped() } else { Stdio::null() };
+    cmd.args(command_args).stdin(input).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -607,6 +640,12 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = cmd.spawn().map_err(|e| format!("cannot run {}: {e}", program.display()))?;
+    if let (Some(target), Some(mut input)) = (target, child.stdin.take()) {
+        // Off this thread: a program that does not read must not hold up cancelling.
+        std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut input, format!("{target}\n").as_bytes());
+        });
+    }
     // yt-dlp writes in the system's code page, which need not be UTF-8.
     let mut stdout = child.stdout.take().expect("piped");
     let mut stderr = child.stderr.take().expect("piped");
@@ -637,7 +676,7 @@ pub fn run_quiet(program: &Path, args: &[&str], timeout: Duration, abort: &Atomi
     if status.success() {
         Ok(stdout)
     } else {
-        let line = stderr.lines().rev().find(|l| l.contains("ERROR")).or(stderr.lines().rev().find(|l| !l.trim().is_empty()));
+        let line = stderr.lines().rev().find(|l| l.contains("ERROR")).or(stderr.lines().rev().find(|l| !l.trim().is_empty() && !l.starts_with("Reading URLs from")));
         if via.is_some() && stderr.contains("not a bot") {
             return Err(if args.contains(&"--cookies") {
                 "YouTube refuses your server: the cookies file in the Via server window no longer works there. Export a fresh one from your browser, or untick Via server".into()

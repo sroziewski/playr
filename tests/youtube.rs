@@ -852,7 +852,81 @@ mod open_streams {
 
 mod ytdlp_arguments {
     use super::{expect, finish};
-    use playr::youtube::{YTDLP_BASE_ARGS, ytdlp_command_args};
+    use playr::youtube::{YTDLP_BASE_ARGS, private_target, ytdlp_command_args};
+
+    #[test]
+    fn a_target_goes_over_the_standard_input_unless_it_would_be_read_as_something_else() {
+        let same = [
+            "https://www.youtube.com/watch?v=aB3_-x9Zq0Y&t=5",
+            "https://video.invalid",
+            "https://video.invalid/a%20b?q=%C5%BC",
+            "https://video.invalid/v#part",
+            "https://user:pw@video.invalid:8443/v",
+            "https://xn--w-uga1v8h.invalid/v",
+            "https://[2001:db8::1]/v",
+            "-J",
+            "ytsearch5:one two three",
+            "ytsearch5:C# lesson",
+            "ytsearch5:a;b ]c",
+        ];
+        let encoded = [
+            ("https://video.invalid/żółw", "https://video.invalid/%C5%BC%C3%B3%C5%82w"),
+            ("https://video.invalid/v?q=ą&r=b", "https://video.invalid/v?q=%C4%85&r=b"),
+            ("https://video.invalid?q=ą", "https://video.invalid?q=%C4%85"),
+            ("https://video.invalid#ą", "https://video.invalid#%C4%85"),
+            ("https://video.invalid/日本/%41", "https://video.invalid/%E6%97%A5%E6%9C%AC/%41"),
+            ("https://video.invalid/🎵", "https://video.invalid/%F0%9F%8E%B5"),
+            ("HTTPS://video.invalid/żółw", "HTTPS://video.invalid/%C5%BC%C3%B3%C5%82w"),
+            ("Http://video.invalid/v?q=ą", "Http://video.invalid/v?q=%C4%85"),
+            // A space that is no plain one, and a letter that ends a line for some.
+            ("https://video.invalid/a\u{a0}b\u{2028}c", "https://video.invalid/a%C2%A0b%E2%80%A8c"),
+        ];
+        let refused = [
+            "https://żółw.invalid/v",
+            "https://www.żółw.invalid",
+            "https://ą:pw@video.invalid/v",
+            "ytsearch5:Björk Jóga",
+            "żółw",
+            "ytsearch5:one #two",
+            "https://video.invalid/a #b",
+            "https://video.invalid/ą #b",
+            "#https://video.invalid/v",
+            ";https://video.invalid/v",
+            "]https://video.invalid/v",
+            " https://video.invalid/v",
+            "https://video.invalid/v ",
+            "https://video.invalid/v\n",
+            "https://video.invalid/v\nhttps://other.invalid/w",
+            "https://video.invalid/v\r\nhttps://other.invalid/w",
+            "https://video.invalid/v\rhttps://other.invalid/w",
+            "https://video.invalid/a\tb",
+            "https://video.invalid/a\t#b",
+            "https://video.invalid/a\u{0}b",
+            "https://video.invalid/a\u{1a}b",
+            "https://video.invalid/a\u{7f}b",
+            " ",
+            "",
+        ];
+        let mut bad = Vec::new();
+        for target in same {
+            expect!(bad, private_target(target).as_deref() == Some(target), "{target:?}: {:?}", private_target(target));
+        }
+        for (target, expected) in encoded {
+            expect!(bad, private_target(target).as_deref() == Some(expected), "{target:?}: {:?}", private_target(target));
+        }
+        for target in refused {
+            expect!(bad, private_target(target).is_none(), "{target:?}: {:?}", private_target(target));
+        }
+        finish(bad);
+    }
+
+    /// Percent-encoded, it would be searched for as something else.
+    #[test]
+    fn a_search_for_an_address_with_other_letters_is_still_a_search() {
+        for target in ["ytsearch5:https://video.invalid/żółw", "ytsearch5:a://b/c ż"] {
+            assert_eq!(private_target(target), None, "{target}");
+        }
+    }
 
     /// yt-dlp's bundled certificate list lacks the authority a company proxy signs with.
     #[test]
