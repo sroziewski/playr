@@ -450,6 +450,9 @@ impl App {
                 Shortcut::OpenLibrary => self.library_window.show_window(List::Favourites),
                 Shortcut::FromStart if status.seekable => {
                     self.player.seek(0.0);
+                    // Home means "from the start": the stored point must not pull the next
+                    // open back to where playback stood.
+                    self.player.clear_resume(&status.source);
                     self.show_osd("From the start");
                 }
                 Shortcut::FromStart => {}
@@ -1064,10 +1067,31 @@ Click the tray icon to bring playr back").clicked() {
                 let missing = !controls::history_item_enabled(&item.target, exists.get(&item.target).copied());
                 let current = item.target == status.source;
                 let button = egui::Button::selectable(current, item.title.as_str());
-                let hover = if missing { format!("{}\n(file not found)", item.target) } else { item.target.clone() };
+                let resume_at = self
+                    .player
+                    .stored_resume(&item.target, None)
+                    // A playlist keeps one point per entry; opening it replays entry 0.
+                    .or_else(|| self.player.stored_resume(&item.target, Some(0)));
+                let hover = match &resume_at {
+                    Some(stored) => format!("{}\nstopped at {}", item.target, crate::media::format_time(stored.position)),
+                    None => item.target.clone(),
+                };
+                let hover = if missing { format!("{hover}\n(file not found)") } else { hover };
                 if ui.add_enabled(!missing, button).on_hover_text(hover).on_disabled_hover_text(format!("{}\n(file not found)", item.target)).clicked() {
                     self.player.open(item.target.clone());
                     ui.close();
+                }
+                // Opening resumes on its own; "from the start" forgets the point first.
+                if let Some(stored) = resume_at
+                    && !missing
+                {
+                    ui.horizontal(|ui| {
+                        if ui.small_button(format!("From the start ({})", crate::media::format_time(stored.position))).on_hover_text("Forget where playback stopped and open at the beginning").clicked() {
+                            self.player.clear_resume(&item.target);
+                            self.player.open(item.target.clone());
+                            ui.close();
+                        }
+                    });
                 }
             }
         });

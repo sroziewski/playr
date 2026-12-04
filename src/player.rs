@@ -515,6 +515,18 @@ impl Player {
         self.shared.resume.set_flag(resume::AUDIO_ONLY, on);
     }
 
+    /// Removes every stored resume point of `target`, so the next open starts at the
+    /// beginning. A degraded store ignores the call; other targets keep their points.
+    pub fn clear_resume(&self, target: &str) {
+        self.shared.resume.clear(target);
+    }
+
+    /// The stored resume point of `target` (its playlist `entry` when it is one), after the
+    /// tolerance rule: `None` when there is none worth resuming from.
+    pub fn stored_resume(&self, target: &str, entry: Option<usize>) -> Option<resume::Stored> {
+        self.shared.resume.lookup(target, entry)
+    }
+
     pub fn spotify_native(&self) -> bool {
         self.shared.resume.flag(resume::SPOTIFY_NATIVE).unwrap_or(false)
     }
