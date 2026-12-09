@@ -432,6 +432,11 @@ fn seen(s: &Status) -> Seen {
     (s.state, s.entry, s.title.clone(), s.info.clone(), s.notes.clone(), s.video)
 }
 
+/// `Status.info` of a video served from dash_video.mp4, followed by `rest`.
+fn picture_info(rest: &str) -> String {
+    format!("YouTube · H.264 160×120{}{rest}", common::gpu_mark_of("dash_video.mp4"))
+}
+
 fn row(entry: usize, info: &str, notes: &[String], video: Option<(u32, u32)>) -> Seen {
     (State::Playing, entry, format!("Video {}", ID[entry]), info.to_string(), notes.to_vec(), video)
 }
@@ -466,9 +471,9 @@ fn a_youtube_playlist_link_starts_at_its_v_video_and_steps_through_the_list_keep
     assert_eq!(
         [seen(&started), seen(&skipped), seen(&requality), seen(&sound_only)],
         [
-            row(1, "YouTube · H.264 160×120 · playlist Road Trip · 2/4", &[], Some((160, 120))),
-            row(3, "YouTube · H.264 160×120 · playlist Road Trip · 4/4", &[refused], Some((160, 120))),
-            row(3, "YouTube · H.264 160×120 · playlist Road Trip · 4/4", &[], Some((160, 120))),
+            row(1, &picture_info(" · playlist Road Trip · 2/4"), &[], Some((160, 120))),
+            row(3, &picture_info(" · playlist Road Trip · 4/4"), &[refused], Some((160, 120))),
+            row(3, &picture_info(" · playlist Road Trip · 4/4"), &[], Some((160, 120))),
             row(0, "YouTube · sound only · playlist Road Trip · 1/4", &[], None),
         ]
     );
@@ -503,7 +508,7 @@ fn a_list_link_yt_dlp_answers_with_a_single_video_plays_that_video_and_each_fres
     let second = reopen(&player, || player.open(url.clone()));
     player.stop();
 
-    let expected = (State::Playing, 0, format!("Video {}", ID[0]), "YouTube · H.264 160×120".to_string(), vec![], Some((160, 120)));
+    let expected = (State::Playing, 0, format!("Video {}", ID[0]), picture_info(""), vec![], Some((160, 120)));
     assert_eq!((seen(&first), seen(&second)), (expected.clone(), expected));
     assert_eq!((first.playlist.is_none(), second.playlist.is_none()), (true, true));
     assert_eq!(calls(&test_dir()), [playlist_call(&url), video_call(&url), playlist_call(&url)]);
@@ -529,7 +534,7 @@ fn when_ytdlp_cannot_read_the_list_a_link_with_a_video_plays_that_video_and_a_pl
     let failed = reopen(&player, || player.open(page));
     player.stop();
 
-    let single = (State::Playing, 0, format!("Video {}", ID[2]), "YouTube · H.264 160×120".to_string(), vec![], Some((160, 120)));
+    let single = (State::Playing, 0, format!("Video {}", ID[2]), picture_info(""), vec![], Some((160, 120)));
     assert_eq!((seen(&first), seen(&again)), (single.clone(), single));
     assert_eq!((first.playlist.is_none(), again.playlist.is_none()), (true, true));
     assert_eq!((failed.state, failed.error.as_deref()), (State::Failed, Some("[youtube:tab] PLpagegone: The playlist does not exist")));
@@ -560,9 +565,9 @@ fn a_list_that_could_not_be_read_is_asked_for_again_and_plays_as_a_list_once_it_
     let listed = reopen(&player, || player.open(url.clone()));
     player.stop();
 
-    assert_eq!(seen(&single), (State::Playing, 0, format!("Video {}", ID[2]), "YouTube · H.264 160×120".to_string(), vec![], Some((160, 120))));
+    assert_eq!(seen(&single), (State::Playing, 0, format!("Video {}", ID[2]), picture_info(""), vec![], Some((160, 120))));
     assert_eq!(single.playlist.is_none(), true);
-    assert_eq!(seen(&listed), row(2, "YouTube · H.264 160×120 · playlist Road Trip · 3/4", &[], Some((160, 120))));
+    assert_eq!(seen(&listed), row(2, &picture_info(" · playlist Road Trip · 3/4"), &[], Some((160, 120))));
     assert_eq!(listed.playlist.as_ref().map(|p| (p.entries.len(), p.start)), Some((4, 2)));
     assert_eq!(calls(&test_dir()), [playlist_call(&url), video_call(&url), playlist_call(&url)]);
 }

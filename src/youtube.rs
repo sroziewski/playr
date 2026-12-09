@@ -13,7 +13,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -446,10 +446,52 @@ pub struct Opened {
     pub choice: Choice,
 }
 
+/// Asks yt-dlp about the video again, for stream addresses YouTube still accepts.
+pub type Refresh = Arc<dyn Fn() -> Result<Arc<Video>, String> + Send + Sync>;
+
+/// How long a fresh answer from a [`Refresh`] serves every stream of the video that asks: the
+/// picture and the sound are refused at about the same moment, and one yt-dlp run renews both.
+pub const RENEWED_FOR: Duration = Duration::from_secs(60);
+
+/// One [`Refresh`] shared by the streams of one opened video.
+pub struct Renewer {
+    refresh: Refresh,
+    fresh_for: Duration,
+    // A failed run is kept too: a stream retries its read several times, and running yt-dlp
+    // again for each attempt only delays the error the user would see anyway.
+    last: Mutex<Option<(Instant, Result<Arc<Video>, String>)>>,
+}
+
+impl Renewer {
+    /// A renewer whose answer, good or bad, serves every stream that asks within `fresh_for`;
+    /// [`open`] uses [`RENEWED_FOR`].
+    pub fn new(refresh: Refresh, fresh_for: Duration) -> Self {
+        Self { refresh, fresh_for, last: Mutex::new(None) }
+    }
+
+    /// The current address of the stream `format_id`. The lock is held while yt-dlp runs, so a
+    /// stream that asks meanwhile waits for that answer instead of starting a second run.
+    pub fn address(&self, format_id: &str) -> Result<String, String> {
+        let mut last = self.last.lock().unwrap();
+        let answer = match last.as_ref() {
+            Some((at, answer)) if at.elapsed() < self.fresh_for => answer.clone(),
+            _ => {
+                let answer = (self.refresh)();
+                *last = Some((Instant::now(), answer.clone()));
+                answer
+            }
+        };
+        let video = answer?;
+        let video_url = video.video.iter().find(|f| f.id == format_id).map(|f| &f.url);
+        let audio_url = video.audio.iter().find(|f| f.id == format_id).map(|f| &f.url);
+        video_url.or(audio_url).cloned().ok_or_else(|| "YouTube no longer offers this stream".into())
+    }
+}
+
 /// Connects to the chosen streams and returns them as one demuxer. With `audio_only` the
 /// picture is not downloaded at all, so the video plays like a radio station; a video without
 /// any sound stream is still opened with its picture.
-pub fn open(video: &Video, choice: &Choice, audio_only: bool, abort: Arc<AtomicBool>) -> Result<Opened, String> {
+pub fn open(video: &Video, choice: &Choice, audio_only: bool, refresh: Option<Refresh>, abort: Arc<AtomicBool>) -> Result<Opened, String> {
     if video.live {
         let (v, _) = video.pick(choice);
         // Sound only still needs one of the qualities; the smallest costs the least to fetch.
@@ -462,12 +504,17 @@ pub fn open(video: &Video, choice: &Choice, audio_only: bool, abort: Arc<AtomicB
     let (v, a) = video.pick(choice);
     let v = v.filter(|_| !(audio_only && a.is_some()));
     // The two streams come from different servers; each costs a few round trips to open.
-    let open_one = |url: &str| -> Result<Box<dyn Demuxer + Send>, String> {
-        Ok(Box::new(DashDemuxer::open(DashFile::connect(url, &video.headers)?, abort.clone())?))
+    let renewer = refresh.map(|refresh| Arc::new(Renewer::new(refresh, RENEWED_FOR)));
+    let open_one = |url: &str, format_id: &str| -> Result<Box<dyn Demuxer + Send>, String> {
+        let renew = renewer.clone().map(|r| {
+            let id = format_id.to_string();
+            Arc::new(move || r.address(&id)) as dash::Renew
+        });
+        Ok(Box::new(DashDemuxer::open(DashFile::connect_renewable(url, &video.headers, renew)?, abort.clone())?))
     };
     let (vd, ad) = std::thread::scope(|s| {
-        let audio = a.map(|a| s.spawn(|| open_one(&a.url)));
-        let vd = v.map(|v| open_one(&v.url));
+        let audio = a.map(|a| s.spawn(|| open_one(&a.url, &a.id)));
+        let vd = v.map(|v| open_one(&v.url, &v.id));
         let ad = audio.map(|h| h.join().unwrap_or_else(|_| Err("internal error while opening the sound".into())));
         (vd, ad)
     });

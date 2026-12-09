@@ -49,6 +49,9 @@ const MAX_AUDIO_PAD_SECS: f64 = 60.0;
 const ALIGN_TOLERANCE_SECS: f64 = 0.01;
 /// Consecutive undecodable audio packets after which the user is told.
 const AUDIO_FAILURES_BEFORE_NOTE: u32 = 50;
+
+/// Ends the status summary while the graphics card decodes the picture.
+pub const GPU_MARK: &str = " · GPU";
 /// How many times a lost output device is reopened before audio is given up.
 const MAX_DEVICE_REOPENS: u32 = 5;
 /// How long the last picture of a list entry waits to be drawn before the next entry opens.
@@ -1011,16 +1014,36 @@ fn with_cookies_problem(error: String) -> String {
 }
 
 fn resolve_youtube(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> Result<Arc<Video>, String> {
+    resolve_youtube_as(shared, url, abort, false)
+}
+
+/// Asks yt-dlp again for `url` while it plays, for when YouTube stops accepting the stream
+/// addresses it gave (they expire, and are tied to the network address that asked).
+fn youtube_refresh(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>) -> youtube::Refresh {
+    let (shared, url, abort) = (shared.clone(), url.to_string(), abort.clone());
+    Arc::new(move || {
+        crate::via::set_thread_abort(abort.clone());
+        resolve_youtube_as(&shared, &url, &abort, true)
+    })
+}
+
+/// `renewing`: skip the cache, and keep the title, which names the playing video by then.
+fn resolve_youtube_as(shared: &Arc<Shared>, url: &str, abort: &Arc<AtomicBool>, renewing: bool) -> Result<Arc<Video>, String> {
     // Stream addresses work only from the place they were asked for from.
     let route = crate::via::route();
     let id = format!("{route} {}", youtube::video_id(url).unwrap_or_default());
     if let Some((cached, at, video)) = shared.youtube_cache.lock().unwrap().as_ref()
+        && !renewing
         && *cached == id
         && at.elapsed() < YOUTUBE_CACHE_FOR
     {
         return Ok(video.clone());
     }
-    let progress = |message: &str| shared.update_status(|st| st.title = message.to_string());
+    let progress = |message: &str| {
+        if !renewing {
+            shared.update_status(|st| st.title = message.to_string());
+        }
+    };
     let video = Arc::new(youtube::resolve(url, ytdlp_cookies(shared).as_deref(), abort, &progress).map_err(with_cookies_problem)?);
     if crate::via::route() != route {
         return Err(crate::via::SWITCHED.into());
@@ -1235,7 +1258,9 @@ impl Session {
                         resolve_youtube(shared, &found, &abort)?
                     }
                 };
-                Ok(youtube::open(&video, &Choice::default(), true, abort.clone())?.demuxer)
+                let watch = format!("https://www.youtube.com/watch?v={}", video.id);
+                let refresh = Some(youtube_refresh(shared, &watch, &abort));
+                Ok(youtube::open(&video, &Choice::default(), true, refresh, abort.clone())?.demuxer)
             };
             let demuxer = match &item.audio {
                 Some(uri) if spotify_track => match from_spotify.then(|| spotify_audio::open(uri, &abort)) {
@@ -1256,8 +1281,14 @@ impl Session {
                 },
                 Some(link) if youtube::is_youtube_url(link) => {
                     let video = resolve_youtube(shared, link, &abort)?;
-                    let opened =
-                        youtube::open(&video, choice.unwrap_or(&Choice::default()), shared.audio_only(), abort.clone())?;
+                    let refresh = Some(youtube_refresh(shared, link, &abort));
+                    let opened = youtube::open(
+                        &video,
+                        choice.unwrap_or(&Choice::default()),
+                        shared.audio_only(),
+                        refresh,
+                        abort.clone(),
+                    )?;
                     chosen = opened.choice;
                     video_info = Some(video);
                     opened.demuxer
@@ -1288,7 +1319,8 @@ impl Session {
         } else if youtube::is_youtube_url(&target) {
             let video = resolve_youtube(shared, &target, &abort)?;
             let audio_only = shared.audio_only();
-            let opened = youtube::open(&video, choice.unwrap_or(&Choice::default()), audio_only, abort.clone())?;
+            let refresh = Some(youtube_refresh(shared, &target, &abort));
+            let opened = youtube::open(&video, choice.unwrap_or(&Choice::default()), audio_only, refresh, abort.clone())?;
             title = video.title.clone();
             finite = !video.live;
             chosen = opened.choice;
@@ -1396,6 +1428,9 @@ impl Session {
         };
         if let Some(t) = &vtrack {
             summary.push_str(&format!(" · {} {}×{}", t.codec.name(), t.width, t.height));
+            if vdec.as_ref().is_some_and(|d| d.hardware().is_some()) {
+                summary.push_str(GPU_MARK);
+            }
         } else if video_info.is_some() || page_info.is_some() {
             summary.push_str(" · sound only");
         }
@@ -1718,6 +1753,10 @@ impl Session {
         // The video decoders are young crates; a panic in one must not take the player down.
         match catch_unwind(AssertUnwindSafe(|| dec.decode(data, pts))) {
             Ok(frames) => {
+                if let Some(note) = dec.take_note() {
+                    shared.update_status(|s| s.info = s.info.replace(GPU_MARK, ""));
+                    shared.note(note);
+                }
                 for f in frames {
                     if f.pts + 1e-3 < self.resume_at {
                         continue;

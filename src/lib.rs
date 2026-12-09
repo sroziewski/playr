@@ -16,6 +16,11 @@ pub mod corner;
 pub mod dash;
 pub mod history;
 pub mod hls;
+pub mod hwdec;
+#[cfg(windows)]
+mod hwdec_mf;
+#[cfg(all(target_os = "linux", feature = "hw-linux"))]
+mod hwdec_vk;
 pub mod library;
 pub mod lists;
 pub mod demux;

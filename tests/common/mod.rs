@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use playr::demux::Demuxer;
-use playr::media::{AudioPacket, AudioTrack, MediaInfo, Packet, VideoFrame};
+use playr::media::{AudioPacket, AudioTrack, MediaInfo, Packet, VideoFrame, VideoTrack};
 use playr::player::pcm_to_f32;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::registry::CodecRegistry;
@@ -133,6 +133,17 @@ pub fn drain(demux: &mut dyn Demuxer) -> (Demuxed, Option<String>) {
         }
     }
     panic!("demuxer did not reach the end of the media within 1,000,000 packets");
+}
+
+/// What the player puts after the picture size in `Status.info` for `track`: `GPU_MARK` when
+/// the graphics card opens a decoder for it on this machine (as `PLAYR_HWDEC` stands), else "".
+pub fn gpu_mark(track: &VideoTrack) -> &'static str {
+    if playr::hwdec::open(track).is_some() { playr::player::GPU_MARK } else { "" }
+}
+
+/// [`gpu_mark`] for the video track of a checked-in fixture.
+pub fn gpu_mark_of(name: &str) -> &'static str {
+    gpu_mark(demux_file(name).info.video.as_ref().unwrap_or_else(|| panic!("{name}: no video track")))
 }
 
 pub fn demux_file(name: &str) -> Demuxed {

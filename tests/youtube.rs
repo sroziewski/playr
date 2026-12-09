@@ -797,7 +797,7 @@ mod open_streams {
     fn picture_and_sound_open_as_one_demuxer_with_the_headers_sent() {
         let (server, video) = served();
 
-        let opened = open(&video, &Choice::default(), false, abort()).unwrap_or_else(|e| panic!("{e}"));
+        let opened = open(&video, &Choice::default(), false, None, abort()).unwrap_or_else(|e| panic!("{e}"));
         let info = opened.demuxer.info();
 
         let v = info.video.as_ref().expect("picture");
@@ -816,7 +816,7 @@ mod open_streams {
     fn sound_only_does_not_download_the_picture() {
         let (server, video) = served();
 
-        let opened = open(&video, &Choice::default(), true, abort()).unwrap_or_else(|e| panic!("{e}"));
+        let opened = open(&video, &Choice::default(), true, None, abort()).unwrap_or_else(|e| panic!("{e}"));
 
         assert!(opened.demuxer.info().video.is_none());
         assert!(matches!(&opened.demuxer.info().audio, Some(AudioTrack::Symphonia(p)) if p.sample_rate == Some(44100)));
@@ -830,7 +830,7 @@ mod open_streams {
         let (_server, mut video) = served();
         video.audio.clear();
 
-        let opened = open(&video, &Choice::default(), true, abort()).unwrap_or_else(|e| panic!("{e}"));
+        let opened = open(&video, &Choice::default(), true, None, abort()).unwrap_or_else(|e| panic!("{e}"));
 
         let v = opened.demuxer.info().video.as_ref().expect("picture");
         assert_eq!((&v.codec, v.width, v.height), (&VideoCodec::H264, 160, 120));
@@ -844,9 +844,303 @@ mod open_streams {
         video.video.clear();
         video.audio.clear();
 
-        let result = open(&video, &Choice::default(), false, abort()).err();
+        let result = open(&video, &Choice::default(), false, None, abort()).err();
 
         assert_eq!(result.as_deref(), Some("YouTube offers no H.264 or AAC stream for this video"));
+    }
+}
+
+/// `open` with a `Refresh`: the server refuses the stream addresses (HTTP 403) right after the
+/// header was read, the way googlevideo does once a signed address has expired or the client's
+/// IP has changed, and the streams go on at the addresses a new yt-dlp answer gives.
+mod renewed_streams {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use common::fixture_bytes;
+    use common::range_http::{Mode, RangeServer};
+    use playr::dash::DashFile;
+    use playr::demux::Demuxer;
+    use playr::media::Packet;
+    use playr::youtube::{Refresh, open};
+
+    use super::*;
+
+    const PATHS: [(&str, &str); 4] =
+        [("/v.mp4", "dash_video.mp4"), ("/a.m4a", "dash_audio.m4a"), ("/v2.mp4", "dash_video.mp4"), ("/a2.m4a", "dash_audio.m4a")];
+
+    fn server() -> RangeServer {
+        RangeServer::start(PATHS.iter().map(|(path, name)| (*path, Mode::Ranged, fixture_bytes(name))).collect())
+    }
+
+    /// The video as yt-dlp first gave it: "136" at /v.mp4, "140-0" at /a.m4a.
+    fn first_answer(server: &RangeServer) -> Video {
+        let mut video = sample_video();
+        video.video = vec![VideoFormat { url: server.url("/v.mp4?expire=1&ip=10.0.0.7"), ..vf("136", 160, 120, 25.0, 100.0) }];
+        video.audio = vec![AudioFormat { url: server.url("/a.m4a?expire=1&ip=10.0.0.7"), ..af("140-0", Some("en"), "English", true, 96.0) }];
+        video
+    }
+
+    /// A later yt-dlp answer: the same streams at new addresses, each listed after another
+    /// format whose address must not be taken.
+    fn second_answer(server: &RangeServer) -> Video {
+        let mut video = sample_video();
+        video.video = vec![
+            VideoFormat { url: server.url("/other-v"), ..vf("299", 1920, 1080, 60.0, 4000.0) },
+            VideoFormat { url: server.url("/v2.mp4?expire=2&ip=10.0.0.9"), ..vf("136", 160, 120, 25.0, 100.0) },
+        ];
+        video.audio = vec![
+            AudioFormat { url: server.url("/other-a"), ..af("140-1", Some("pl"), "Polish", false, 128.0) },
+            AudioFormat { url: server.url("/a2.m4a?expire=2&ip=10.0.0.9"), ..af("140-0", Some("en"), "English", true, 96.0) },
+        ];
+        video
+    }
+
+    /// A refresh that answers `answer` after `takes` (as yt-dlp takes a while) and counts its calls.
+    fn counting(answer: Result<Video, String>, takes: Duration) -> (Refresh, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let refresh: Refresh = Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(takes);
+            answer.clone().map(Arc::new)
+        });
+        (refresh, calls)
+    }
+
+    /// How many requests `DashFile::connect` makes for the fixture: the ones after are the body.
+    fn header_requests(name: &str) -> usize {
+        let probe = RangeServer::start(vec![("/f", Mode::Ranged, fixture_bytes(name))]);
+        DashFile::connect(&probe.url("/f"), &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+        probe.requests().len()
+    }
+
+    fn refuse_after_the_headers(server: &RangeServer) {
+        server.refuse_from("/v.mp4", header_requests("dash_video.mp4"), 403);
+        server.refuse_from("/a.m4a", header_requests("dash_audio.m4a"), 403);
+    }
+
+    /// Every packet as (pts, bytes, is video), and the error that ended them early, if any.
+    fn drain(demux: &mut dyn Demuxer) -> (Vec<(f64, Vec<u8>, bool)>, Option<String>) {
+        let mut out = Vec::new();
+        loop {
+            match demux.next_packet() {
+                Ok(Some(Packet::Video { pts, data })) => out.push((pts, data.to_vec(), true)),
+                Ok(Some(Packet::Audio { pts, packet, .. })) => out.push((pts, packet.data.to_vec(), false)),
+                Ok(None) => return (out, None),
+                Err(e) => return (out, Some(e)),
+            }
+            assert!(out.len() < 100_000, "runaway demuxer");
+        }
+    }
+
+    fn abort() -> Arc<AtomicBool> {
+        Arc::new(AtomicBool::new(false))
+    }
+
+    /// (path with query, Range header) of the requests to paths starting with `prefix`.
+    fn requests_to(server: &RangeServer, prefix: &str) -> Vec<(String, String)> {
+        server
+            .requests()
+            .iter()
+            .filter(|r| r.path.starts_with(prefix))
+            .map(|r| (r.path.clone(), r.header("range").unwrap_or("-").to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn picture_and_sound_refused_together_are_renewed_by_one_refresh_and_play_to_the_end() {
+        let plain = server();
+        let (unused, unused_calls) = counting(Ok(second_answer(&plain)), Duration::ZERO);
+        let mut expected = open(&first_answer(&plain), &Choice::default(), false, Some(unused), abort()).unwrap_or_else(|e| panic!("{e}"));
+        let (expected_packets, expected_end) = drain(expected.demuxer.as_mut());
+        let refused = server();
+        refuse_after_the_headers(&refused);
+        // Long enough for the second stream to ask while the first one's refresh runs.
+        let (refresh, calls) = counting(Ok(second_answer(&refused)), Duration::from_millis(300));
+
+        let mut opened = open(&first_answer(&refused), &Choice::default(), false, Some(refresh), abort()).unwrap_or_else(|e| panic!("{e}"));
+        let (packets, end) = drain(opened.demuxer.as_mut());
+
+        assert_eq!((expected_end, unused_calls.load(Ordering::SeqCst)), (None, 0), "the unrefused run");
+        assert_eq!(end, None);
+        assert!(expected_packets.iter().any(|p| p.2) && expected_packets.iter().any(|p| !p.2), "both streams in the reference");
+        assert_eq!(packets.len(), expected_packets.len());
+        assert!(packets == expected_packets, "the packets differ from the unrefused run");
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "refresh calls");
+        for (old, new) in [("/v.mp4", "/v2.mp4"), ("/a.m4a", "/a2.m4a")] {
+            let refused_ranges: Vec<String> = requests_to(&refused, old).iter().skip(header_requests_for(old)).map(|r| r.1.clone()).collect();
+            let renewed = requests_to(&refused, new);
+            assert_eq!(refused_ranges.len(), 1, "{old}: refused requests {refused_ranges:?}");
+            assert_eq!(renewed.first().map(|r| &r.1), refused_ranges.first(), "{new} resumes at the refused range");
+            let query = "?expire=2&ip=10.0.0.9";
+            assert!(renewed.iter().all(|r| r.0 == format!("{new}{query}")), "{new}: {renewed:?}");
+        }
+        assert_eq!(requests_to(&refused, "/other"), Vec::<(String, String)>::new(), "asked another format's address");
+    }
+
+    fn header_requests_for(path: &str) -> usize {
+        header_requests(if path.starts_with("/v") { "dash_video.mp4" } else { "dash_audio.m4a" })
+    }
+
+    #[test]
+    fn a_sound_stream_that_cannot_be_renewed_fails_with_the_reason() {
+        const BOT: &str = "ERROR: [youtube] aB3_-x9Zq0Y: Sign in to confirm you're not a bot";
+        type Answer = fn(&RangeServer) -> Result<Video, String>;
+        // (case, refresh answer, what follows the refusal in the error, refresh calls)
+        let cases: Vec<(&str, Answer, &str, usize)> = vec![
+            ("the format is gone", |s| Ok({
+                let mut video = second_answer(s);
+                video.audio.retain(|a| a.id != "140-0");
+                video
+            }), " (YouTube no longer offers this stream)", 1),
+            ("the same addresses again", |s| Ok(first_answer(s)), "", 1),
+            // The reader tries five times; the failed refresh serves all of them.
+            ("the refresh fails", |_| Err(BOT.to_string()), " (ERROR: [youtube] aB3_-x9Zq0Y: Sign in to confirm you're not a bot)", 1),
+        ];
+        let mut bad = Vec::new();
+        for (case, answer, reason, expected_calls) in cases {
+            let server = server();
+            server.refuse_from("/a.m4a", header_requests("dash_audio.m4a"), 403);
+            let (refresh, calls) = counting(answer(&server), Duration::ZERO);
+
+            let error = open(&first_answer(&server), &Choice::default(), true, Some(refresh), abort()).err();
+
+            // Symphonia reads into the body while it probes the file, and SymDemuxer::open
+            // wraps the error of that read.
+            let fetch_error = format!("cannot download {}: http status: 403{reason}", server.url("/a.m4a"));
+            let expected = format!("unrecognised or unsupported format ({fetch_error})");
+            expect!(bad, error.as_deref() == Some(expected.as_str()), "{case}: {error:?}, expected {expected:?}");
+            let n = calls.load(Ordering::SeqCst);
+            expect!(bad, n == expected_calls, "{case}: {n} refresh calls, expected {expected_calls}");
+            let renewed = requests_to(&server, "/a2.m4a");
+            expect!(bad, renewed.is_empty(), "{case}: asked {renewed:?}");
+        }
+        finish(bad);
+    }
+}
+
+/// `Renewer` alone: which stream address a yt-dlp answer gives, and how long one answer serves.
+mod renewer {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    use playr::youtube::{Refresh, Renewer};
+
+    use super::*;
+
+    const GONE: &str = "YouTube no longer offers this stream";
+
+    /// The answer of the `n`th yt-dlp run: every address carries `n`.
+    fn answer(n: usize) -> Video {
+        let mut video = sample_video();
+        video.video = vec![
+            VideoFormat { url: format!("https://rr1.example/videoplayback?itag=299&run={n}"), ..vf("299", 1920, 1080, 60.0, 4000.0) },
+            VideoFormat { url: format!("https://rr2.example/videoplayback?itag=136&run={n}"), ..vf("136", 1280, 720, 30.0, 2000.0) },
+            VideoFormat { url: format!("https://rr3.example/videoplayback?itag=both-v&run={n}"), ..vf("both", 640, 360, 30.0, 500.0) },
+        ];
+        video.audio = vec![
+            AudioFormat { url: format!("https://rr4.example/videoplayback?itag=140-1&run={n}"), ..af("140-1", Some("pl"), "Polish", false, 128.0) },
+            AudioFormat { url: format!("https://rr5.example/videoplayback?itag=140-0&run={n}"), ..af("140-0", Some("en"), "English", true, 129.0) },
+            AudioFormat { url: format!("https://rr6.example/videoplayback?itag=both-a&run={n}"), ..af("both", None, "Other", false, 64.0) },
+        ];
+        video
+    }
+
+    /// A refresh whose `n`th run answers `answer(n)`, or fails with "yt-dlp run {n} failed".
+    fn numbered_runs(fails: bool) -> (Refresh, Arc<AtomicUsize>) {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let counter = runs.clone();
+        let refresh: Refresh = Arc::new(move || {
+            let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            if fails { Err(format!("yt-dlp run {n} failed")) } else { Ok(Arc::new(answer(n))) }
+        });
+        (refresh, runs)
+    }
+
+    #[test]
+    fn an_answer_good_or_bad_serves_every_ask_within_fresh_for_and_no_longer() {
+        let v136 = |n: usize| Ok(format!("https://rr2.example/videoplayback?itag=136&run={n}"));
+        let a140 = |n: usize| Ok(format!("https://rr5.example/videoplayback?itag=140-0&run={n}"));
+        let failed = |n: usize| Err::<String, String>(format!("yt-dlp run {n} failed"));
+        // (case, fresh_for, refresh fails, the answers to "136" then "140-0", yt-dlp runs)
+        let cases = [
+            ("good answer, kept 60 s", Duration::from_secs(60), false, [v136(1), a140(1)], 1),
+            ("good answer, kept 0 s", Duration::ZERO, false, [v136(1), a140(2)], 2),
+            ("failed answer, kept 60 s", Duration::from_secs(60), true, [failed(1), failed(1)], 1),
+            ("failed answer, kept 0 s", Duration::ZERO, true, [failed(1), failed(2)], 2),
+        ];
+        let mut bad = Vec::new();
+        for (case, fresh_for, fails, expected, expected_runs) in cases {
+            let (refresh, runs) = numbered_runs(fails);
+            let renewer = Renewer::new(refresh, fresh_for);
+
+            let actual = [renewer.address("136"), renewer.address("140-0")];
+
+            expect!(bad, actual == expected, "{case}: {actual:?}, expected {expected:?}");
+            let n = runs.load(Ordering::SeqCst);
+            expect!(bad, n == expected_runs, "{case}: {n} yt-dlp runs, expected {expected_runs}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn the_address_is_the_one_of_the_same_format_id_picture_formats_first() {
+        let cases = [
+            ("picture format after another", "136", Ok("https://rr2.example/videoplayback?itag=136&run=1".to_string())),
+            ("sound format after another", "140-0", Ok("https://rr5.example/videoplayback?itag=140-0&run=1".to_string())),
+            ("an id in both lists", "both", Ok("https://rr3.example/videoplayback?itag=both-v&run=1".to_string())),
+            ("an id no longer offered", "137", Err(GONE.to_string())),
+            ("an id differing in case", "BOTH", Err(GONE.to_string())),
+        ];
+        let mut bad = Vec::new();
+        for (case, id, expected) in cases {
+            let (refresh, _) = numbered_runs(false);
+            let actual = Renewer::new(refresh, Duration::from_secs(60)).address(id);
+            expect!(bad, actual == expected, "{case}: address({id:?}) = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
+
+    /// A second stream that asks while yt-dlp runs for the first waits for that run. Only
+    /// observable with an answer kept for a while: with `fresh_for` zero the waiting stream
+    /// runs yt-dlp again once the first run ends, whether it waited or not.
+    #[test]
+    fn a_stream_asking_while_yt_dlp_runs_waits_for_that_run_instead_of_starting_another() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let (running_tx, running_rx) = mpsc::channel::<()>();
+        let running_tx = std::sync::Mutex::new(Some(running_tx));
+        let counter = runs.clone();
+        let refresh: Refresh = Arc::new(move || {
+            let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            if let Some(tx) = running_tx.lock().unwrap().take() {
+                let _ = tx.send(());
+                // Time for the second stream to ask; a second run would show up in `runs`.
+                let until = std::time::Instant::now() + Duration::from_millis(500);
+                while std::time::Instant::now() < until && counter.load(Ordering::SeqCst) == 1 {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            Ok(Arc::new(answer(n)))
+        });
+        let renewer = Arc::new(Renewer::new(refresh, Duration::from_secs(60)));
+
+        let first = std::thread::spawn({
+            let renewer = renewer.clone();
+            move || renewer.address("136")
+        });
+        running_rx.recv_timeout(Duration::from_secs(10)).expect("the first run started");
+        let second = std::thread::spawn({
+            let renewer = renewer.clone();
+            move || renewer.address("140-0")
+        });
+        let (first, second) = (first.join().expect("first stream"), second.join().expect("second stream"));
+
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert_eq!(first, Ok("https://rr2.example/videoplayback?itag=136&run=1".to_string()));
+        assert_eq!(second, Ok("https://rr5.example/videoplayback?itag=140-0&run=1".to_string()));
     }
 }
 
@@ -987,8 +1281,8 @@ mod network {
     fn open_with_and_without_the_picture() {
         let video = resolved();
 
-        let both = open(&video, &Choice::default(), false, Arc::new(AtomicBool::new(false))).expect("open");
-        let sound = open(&video, &Choice::default(), true, Arc::new(AtomicBool::new(false))).expect("open audio only");
+        let both = open(&video, &Choice::default(), false, None, Arc::new(AtomicBool::new(false))).expect("open");
+        let sound = open(&video, &Choice::default(), true, None, Arc::new(AtomicBool::new(false))).expect("open audio only");
 
         assert!(both.demuxer.info().video.is_some() && both.demuxer.info().audio.is_some());
         assert_eq!(both.choice.video, video.default_video().map(|f| f.id.clone()));

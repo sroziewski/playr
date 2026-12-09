@@ -15,6 +15,8 @@ pub enum Mode {
     IgnoresRange,
     /// 206 but no `Content-Range` header.
     NoContentRange,
+    /// `302 Found` to this path (with its query) on the same server; the file is not served.
+    Redirect(&'static str),
 }
 
 #[derive(Clone, Debug)]
@@ -32,10 +34,15 @@ impl RangeRequest {
 
 type Files = Arc<Vec<(String, Mode, Arc<Vec<u8>>)>>;
 
+/// (path, number of the first request to that path refused, HTTP status), as set by
+/// [`RangeServer::refuse_from`].
+type Refusals = Arc<Mutex<Vec<(String, usize, u16)>>>;
+
 pub struct RangeServer {
     addr: SocketAddr,
     stop: Arc<AtomicBool>,
     requests: Arc<Mutex<Vec<RangeRequest>>>,
+    refusals: Refusals,
 }
 
 impl RangeServer {
@@ -49,18 +56,26 @@ impl RangeServer {
         let stop = Arc::new(AtomicBool::new(false));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let files: Files = Arc::new(files.into_iter().map(|(p, m, b)| (p.to_string(), m, Arc::new(b))).collect());
-        let (thread_stop, thread_requests) = (stop.clone(), requests.clone());
+        let refusals: Refusals = Arc::default();
+        let (thread_stop, thread_requests, thread_refusals) = (stop.clone(), requests.clone(), refusals.clone());
         std::thread::spawn(move || {
             for conn in listener.incoming() {
                 if thread_stop.load(Ordering::Relaxed) {
                     break;
                 }
                 let Ok(conn) = conn else { continue };
-                let (requests, files) = (thread_requests.clone(), files.clone());
-                std::thread::spawn(move || handle(conn, &files, &requests));
+                let (requests, files, refusals) = (thread_requests.clone(), files.clone(), thread_refusals.clone());
+                std::thread::spawn(move || handle(conn, &files, &requests, &refusals));
             }
         });
-        Self { addr, stop, requests }
+        Self { addr, stop, requests, refusals }
+    }
+
+    /// From the `nth` request to `path` on (counting from 0 since the server started, the query
+    /// ignored), answers `status` with an empty body instead of the file - the way YouTube's
+    /// servers answer once a signed address has expired. `nth` 0 refuses every request from now.
+    pub fn refuse_from(&self, path: &str, nth: usize, status: u16) {
+        self.refusals.lock().unwrap().push((path.to_string(), nth, status));
     }
 
     pub fn url(&self, path: &str) -> String {
@@ -109,14 +124,31 @@ fn range(header: Option<&str>, len: usize) -> (usize, usize) {
     parsed.unwrap_or((0, len))
 }
 
-fn handle(mut conn: TcpStream, files: &Files, requests: &Mutex<Vec<RangeRequest>>) {
+fn handle(mut conn: TcpStream, files: &Files, requests: &Mutex<Vec<RangeRequest>>, refusals: &Refusals) {
     let Some(req) = read_request(&mut conn) else { return };
-    requests.lock().unwrap().push(req.clone());
-    let path = req.path.split('?').next().unwrap_or("");
+    let path = req.path.split('?').next().unwrap_or("").to_string();
+    let earlier = {
+        let mut requests = requests.lock().unwrap();
+        let earlier = requests.iter().filter(|r| r.path.split('?').next() == Some(path.as_str())).count();
+        requests.push(req.clone());
+        earlier
+    };
+    let refusal = refusals.lock().unwrap().iter().find(|(p, nth, _)| *p == path && earlier >= *nth).map(|r| r.2);
+    if let Some(status) = refusal {
+        let _ = conn.write_all(format!("HTTP/1.0 {status} Refused by test\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").as_bytes());
+        return;
+    }
+    let path = path.as_str();
     let Some((_, mode, bytes)) = files.iter().find(|(p, _, _)| p == path) else {
         let _ = conn.write_all(b"HTTP/1.0 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
         return;
     };
+    if let Mode::Redirect(target) = mode {
+        let host = req.header("host").unwrap_or_default();
+        let head = format!("HTTP/1.0 302 Found\r\nConnection: close\r\nLocation: http://{host}{target}\r\nContent-Length: 0\r\n\r\n");
+        let _ = conn.write_all(head.as_bytes());
+        return;
+    }
     let len = bytes.len();
     let (from, to) = if *mode == Mode::IgnoresRange { (0, len) } else { range(req.header("range"), len) };
     let body = &bytes[from..to.max(from)];
@@ -128,6 +160,7 @@ fn handle(mut conn: TcpStream, files: &Files, requests: &Mutex<Vec<RangeRequest>
         ),
         Mode::IgnoresRange => format!("HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Length: {len}\r\n\r\n"),
         Mode::NoContentRange => format!("HTTP/1.0 206 Partial Content\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len()),
+        Mode::Redirect(_) => unreachable!("answered above"),
     };
     let _ = conn.write_all(head.as_bytes());
     let _ = conn.write_all(body);

@@ -107,7 +107,7 @@ fn mp4_plays_from_start_to_end_with_pictures_on_the_clock() {
     assert_eq!(status.error, None);
     assert_eq!(status.source, path);
     assert_eq!(status.title, "h264_aac.mp4");
-    assert_eq!(status.info, "isomp4 · H.264 320×240");
+    assert_eq!(status.info, format!("isomp4 · H.264 320×240{}", gpu_mark_of("h264_aac.mp4")));
     assert_eq!(status.video, Some((320, 240)));
     assert!(status.has_audio && status.seekable && !status.live, "{status:?}");
     assert_eq!(status.now_playing, None);
@@ -261,7 +261,7 @@ fn matroska_seek_resumes_at_the_target() {
     let reference = read_framecrc("h264_vorbis.mkv");
     let status = s.open(&path_of("h264_vorbis.mkv"));
     assert_eq!(status.state, State::Playing, "{status:?}");
-    assert_eq!(status.info, "matroska · H.264 320×240");
+    assert_eq!(status.info, format!("matroska · H.264 320×240{}", gpu_mark_of("h264_vorbis.mkv")));
     s.player.toggle_pause();
 
     let mut bad = Vec::new();
@@ -1022,7 +1022,8 @@ fn of_several_files_opened_in_a_row_the_last_one_plays() {
     let status = s.open(&last);
 
     assert_eq!(status.state, State::Playing, "{status:?}");
-    assert_eq!((status.title.as_str(), status.info.as_str()), ("h264_aac.mp4", "isomp4 · H.264 320×240"));
+    let info = format!("isomp4 · H.264 320×240{}", gpu_mark_of("h264_aac.mp4"));
+    assert_eq!((status.title.as_str(), status.info.as_str()), ("h264_aac.mp4", info.as_str()));
     // When the first sound comes out depends on the device (over a second on some), so the
     // clock is given time to get going; meanwhile no earlier open may take over.
     let later = wait_for(&s.player, "the last file to play past 0.3 s", Duration::from_secs(10), || {

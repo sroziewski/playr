@@ -1384,3 +1384,295 @@ mod http_fetch {
         assert_eq!(file.layout(), &video_layout());
     }
 }
+
+/// A remote file whose address the server stops accepting part way through (YouTube's signed
+/// addresses expire and are tied to the client's IP): `HttpFetch::with_renew` and
+/// `DashFile::connect_renewable`.
+mod renewed_address {
+    use std::net::TcpStream;
+    use std::sync::atomic::AtomicUsize;
+
+    use playr::dash::Renew;
+
+    use super::*;
+
+    /// A renew hook that gives `answer` every time and counts its calls.
+    fn renew_with(answer: Result<String, String>) -> (Renew, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let renew: Renew = Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            answer.clone()
+        });
+        (renew, calls)
+    }
+
+    /// Every request the server saw as (path with query, Range header), from the `skip`th on.
+    fn requested(server: &RangeServer, skip: usize) -> Vec<(String, String)> {
+        server.requests().iter().skip(skip).map(|r| (r.path.clone(), r.header("range").unwrap_or("-").to_string())).collect()
+    }
+
+    fn req(path: &str, range: &str) -> (String, String) {
+        (path.to_string(), range.to_string())
+    }
+
+    fn connected(server: &RangeServer, path: &str, renew: Option<Renew>) -> Arc<HttpFetch> {
+        let (fetch, _) = HttpFetch::connect(&server.url(path), &[], 100).unwrap_or_else(|e| panic!("{e}"));
+        Arc::new(match renew {
+            Some(renew) => fetch.with_renew(renew),
+            None => fetch,
+        })
+    }
+
+    #[test]
+    fn a_refused_address_is_renewed_and_reading_goes_on_from_the_same_byte() {
+        let data = pattern(3500);
+        let mut bad = Vec::new();
+        for status in [403, 410] {
+            let server = RangeServer::start(vec![("/old", Mode::Ranged, data.clone()), ("/new", Mode::Ranged, data.clone())]);
+            let (renew, calls) = renew_with(Ok(server.url("/new?sig=fresh")));
+            let fetch = connected(&server, "/old?sig=stale", Some(renew));
+            let mut reader = ChunkedReader::new(fetch, 0, 1000, no_abort()).with_retry_delay(Duration::from_millis(1));
+            let mut first = vec![0u8; 1000];
+            reader.read_exact(&mut first).expect("the first chunk, before the refusal");
+
+            server.refuse_from("/old", 0, status);
+            let (rest, end) = read_all(&mut reader, 4096);
+
+            let expected_requests = vec![
+                req("/old?sig=stale", "bytes=0-99"),
+                req("/old?sig=stale", "bytes=0-999"),
+                req("/old?sig=stale", "bytes=1000-1999"),
+                req("/new?sig=fresh", "bytes=1000-1999"),
+                req("/new?sig=fresh", "bytes=2000-2999"),
+                req("/new?sig=fresh", "bytes=3000-3499"),
+            ];
+            expect!(bad, end.is_ok(), "{status}: ended with {end:?}");
+            expect!(bad, [first, rest].concat() == data, "{status}: the bytes read differ from the file");
+            expect!(bad, calls.load(Ordering::SeqCst) == 1, "{status}: renewed {} times, expected once", calls.load(Ordering::SeqCst));
+            let actual = requested(&server, 0);
+            expect!(bad, actual == expected_requests, "{status}: requests {actual:?}, expected {expected_requests:?}");
+        }
+        finish(bad);
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Hook {
+        Without,
+        /// Gives the address in use again.
+        Same,
+        Fails(&'static str),
+        /// Gives this path on the same server.
+        To(&'static str),
+    }
+
+    #[test]
+    fn a_refusal_the_renewal_cannot_mend_and_any_other_failure_is_the_error() {
+        const BOT: &str = "yt-dlp: Sign in to confirm you're not a bot";
+        // (case, status of /old, hook, expected error with {old}/{gone} for the addresses
+        // without their query, renew calls, the requests after connecting)
+        let cases: Vec<(&str, u16, Hook, &str, usize, Vec<&str>)> = vec![
+            ("403, renewed to the same address", 403, Hook::Same, "cannot download {old}: http status: 403", 1, vec!["/old?sig=stale"]),
+            ("403, the renewal fails", 403, Hook::Fails(BOT), "cannot download {old}: http status: 403 (yt-dlp: Sign in to confirm you're not a bot)", 1, vec!["/old?sig=stale"]),
+            ("410, the renewal fails", 410, Hook::Fails(BOT), "cannot download {old}: http status: 410 (yt-dlp: Sign in to confirm you're not a bot)", 1, vec!["/old?sig=stale"]),
+            (
+                "403, the renewed address is refused too",
+                403,
+                Hook::To("/gone?sig=also"),
+                "cannot download {gone}: http status: 403",
+                1,
+                vec!["/old?sig=stale", "/gone?sig=also"],
+            ),
+            ("403 without a hook", 403, Hook::Without, "cannot download {old}: http status: 403", 0, vec!["/old?sig=stale"]),
+            ("401 is not renewed", 401, Hook::To("/new"), "cannot download {old}: http status: 401", 0, vec!["/old?sig=stale"]),
+            ("404 is not renewed", 404, Hook::To("/new"), "cannot download {old}: http status: 404", 0, vec!["/old?sig=stale"]),
+            ("500 is not renewed", 500, Hook::To("/new"), "cannot download {old}: http status: 500", 0, vec!["/old?sig=stale"]),
+        ];
+        let data = pattern(3000);
+        let mut bad = Vec::new();
+        for (case, status, hook, expected_error, expected_calls, expected_paths) in cases {
+            let server = RangeServer::start(vec![
+                ("/old", Mode::Ranged, data.clone()),
+                ("/new", Mode::Ranged, data.clone()),
+                ("/gone", Mode::Ranged, data.clone()),
+            ]);
+            server.refuse_from("/gone", 0, 403);
+            let (renew, calls) = match hook {
+                Hook::Without => (None, Arc::new(AtomicUsize::new(0))),
+                Hook::Same => {
+                    let (r, c) = renew_with(Ok(server.url("/old?sig=stale")));
+                    (Some(r), c)
+                }
+                Hook::Fails(reason) => {
+                    let (r, c) = renew_with(Err(reason.to_string()));
+                    (Some(r), c)
+                }
+                Hook::To(path) => {
+                    let (r, c) = renew_with(Ok(server.url(path)));
+                    (Some(r), c)
+                }
+            };
+            let fetch = connected(&server, "/old?sig=stale", renew);
+            server.refuse_from("/old", 0, status);
+
+            let actual = fetch.open(1000, 2000).err();
+
+            let expected = expected_error.replace("{old}", &server.url("/old")).replace("{gone}", &server.url("/gone"));
+            expect!(bad, actual.as_deref() == Some(expected.as_str()), "{case}: {actual:?}, expected {expected:?}");
+            let n = calls.load(Ordering::SeqCst);
+            expect!(bad, n == expected_calls, "{case}: renewed {n} times, expected {expected_calls}");
+            let expected_requests: Vec<_> = expected_paths.iter().map(|p| req(p, "bytes=1000-1999")).collect();
+            let seen = requested(&server, 1);
+            expect!(bad, seen == expected_requests, "{case}: requests {seen:?}, expected {expected_requests:?}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn a_connection_that_cannot_be_made_never_asks_for_a_new_address() {
+        let data = pattern(3000);
+        let server = RangeServer::start(vec![("/old", Mode::Ranged, data.clone()), ("/new", Mode::Ranged, data)]);
+        let other = RangeServer::start(vec![("/new", Mode::Ranged, pattern(3000))]);
+        let (renew, calls) = renew_with(Ok(other.url("/new")));
+        let fetch = connected(&server, "/old", Some(renew));
+        let old = server.url("/old");
+        let addr = old.trim_start_matches("http://").trim_end_matches("/old").to_string();
+        drop(server);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect(&addr).is_ok() {
+            assert!(Instant::now() < deadline, "the stopped server still accepts connections");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        let actual = fetch.open(1000, 2000).err().unwrap_or_default();
+
+        // The rest is the operating system's wording for a refused connection.
+        let prefix = format!("cannot download {old}: ");
+        assert!(actual.starts_with(&prefix) && actual.len() > prefix.len(), "{actual:?}, expected {prefix:?} and the reason");
+        assert!(!actual.contains("http status"), "{actual:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(other.requests().len(), 0, "asked the renewed address");
+    }
+
+    #[test]
+    fn a_reader_whose_renewed_address_is_refused_too_gives_up_after_its_five_attempts() {
+        let data = pattern(3000);
+        let server = RangeServer::start(vec![("/old", Mode::Ranged, data.clone()), ("/new", Mode::Ranged, data)]);
+        let (renew, calls) = renew_with(Ok(server.url("/new?sig=fresh")));
+        let fetch = connected(&server, "/old?sig=stale", Some(renew));
+        server.refuse_from("/old", 0, 403);
+        server.refuse_from("/new", 0, 403);
+        let mut reader = ChunkedReader::new(fetch, 0, 1000, no_abort()).with_retry_delay(Duration::from_millis(1));
+
+        let (bytes, end) = read_all(&mut reader, 4096);
+
+        let message = format!("cannot download {}: http status: 403", server.url("/new"));
+        assert_eq!(end.map_err(|e| (e.kind(), e.to_string())), Err((ErrorKind::Other, message)));
+        assert_eq!(bytes.len(), 0);
+        // One renewal per attempt: the first moves to /new, the next four get /new again.
+        assert_eq!(calls.load(Ordering::SeqCst), 5);
+        let expected = [vec![req("/old?sig=stale", "bytes=0-999")], vec![req("/new?sig=fresh", "bytes=0-999"); 5]].concat();
+        assert_eq!(requested(&server, 1), expected);
+    }
+
+    fn redirecting_server(data: &[u8]) -> RangeServer {
+        RangeServer::start(vec![
+            ("/origin", Mode::Redirect("/target?sig=t"), Vec::new()),
+            ("/target", Mode::Ranged, data.to_vec()),
+            ("/new", Mode::Ranged, data.to_vec()),
+        ])
+    }
+
+    #[test]
+    fn a_refused_redirect_target_is_renewed_and_neither_the_origin_nor_the_target_is_asked_again() {
+        let data = pattern(3500);
+        let server = redirecting_server(&data);
+        let (renew, calls) = renew_with(Ok(server.url("/new?sig=n")));
+        let fetch = connected(&server, "/origin?sig=o", Some(renew));
+        let mut reader = ChunkedReader::new(fetch, 0, 1000, no_abort()).with_retry_delay(Duration::from_millis(1));
+        let mut first = vec![0u8; 1000];
+        reader.read_exact(&mut first).expect("the first chunk, before the refusal");
+        let before = server.requests().len();
+
+        server.refuse_from("/target", 0, 403);
+        let (rest, end) = read_all(&mut reader, 4096);
+
+        assert!(end.is_ok(), "{end:?}");
+        assert!([first, rest].concat() == data, "the bytes read differ from the file");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        // Before the refusal: connecting through the redirect, then the first chunk straight
+        // from the target the redirect led to.
+        assert_eq!(
+            requested(&server, 0)[..before],
+            [req("/origin?sig=o", "bytes=0-99"), req("/target?sig=t", "bytes=0-99"), req("/target?sig=t", "bytes=0-999")]
+        );
+        // The target refused, then the origin, which leads to the refused target again; only
+        // then the renewed address, and nothing else after it.
+        assert_eq!(
+            requested(&server, before),
+            [
+                req("/target?sig=t", "bytes=1000-1999"),
+                req("/origin?sig=o", "bytes=1000-1999"),
+                req("/target?sig=t", "bytes=1000-1999"),
+                req("/new?sig=n", "bytes=1000-1999"),
+                req("/new?sig=n", "bytes=2000-2999"),
+                req("/new?sig=n", "bytes=3000-3499"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_redirect_target_that_cannot_be_renewed_names_the_origin_without_its_query() {
+        let server = redirecting_server(&pattern(3000));
+        let (renew, calls) = renew_with(Err("yt-dlp: HTTP Error 429: Too Many Requests".to_string()));
+        let fetch = connected(&server, "/origin?sig=o&ip=10.0.0.7", Some(renew));
+        server.refuse_from("/target", 0, 410);
+
+        let actual = fetch.open(1000, 2000).err();
+
+        let expected = format!("cannot download {}: http status: 410 (yt-dlp: HTTP Error 429: Too Many Requests)", server.url("/origin"));
+        assert_eq!(actual, Some(expected));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_dash_file_refused_after_its_header_plays_to_the_end_from_the_renewed_address() {
+        let data = fixture_bytes("dash_video.mp4");
+        let server = RangeServer::start(vec![("/old", Mode::Ranged, data.clone()), ("/new", Mode::Ranged, data)]);
+        let (renew, calls) = renew_with(Ok(server.url("/new?sig=fresh")));
+        let file = DashFile::connect_renewable(&server.url("/old?sig=stale"), &[], Some(renew))
+            .unwrap_or_else(|e| panic!("{e}"))
+            .with_chunk_size(50_000);
+        let before = server.requests().len();
+        server.refuse_from("/old", 0, 403);
+
+        let mut demux = DashDemuxer::open(file, no_abort()).unwrap_or_else(|e| panic!("{e}"));
+        let packets = rest(&mut demux);
+
+        assert_eq!(differences(&packets, &reference_video()), Vec::<String>::new());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let after = requested(&server, before);
+        let refused: Vec<_> = after.iter().filter(|r| r.0.starts_with("/old")).cloned().collect();
+        let renewed: Vec<_> = after.iter().filter(|r| r.0.starts_with("/new")).take(2).cloned().collect();
+        // The body starts at the first fragment, 856, and goes on in chunks of 50 000 bytes.
+        assert_eq!(refused, [req("/old?sig=stale", "bytes=856-50855")]);
+        assert_eq!(renewed, [req("/new?sig=fresh", "bytes=856-50855"), req("/new?sig=fresh", "bytes=50856-100855")]);
+    }
+
+    #[test]
+    fn dash_file_connect_does_not_renew() {
+        let data = fixture_bytes("dash_video.mp4");
+        let server = RangeServer::start(vec![("/old", Mode::Ranged, data.clone()), ("/new", Mode::Ranged, data)]);
+        let file = DashFile::connect(&server.url("/old"), &[]).unwrap_or_else(|e| panic!("{e}")).with_chunk_size(50_000);
+        server.refuse_from("/old", 0, 410);
+        let fetch_error = format!("cannot download {}: http status: 410", server.url("/old"));
+
+        let actual = DashDemuxer::open(file, no_abort()).err();
+
+        // Symphonia reads into the body while it probes the file, and SymDemuxer::open wraps
+        // the error of that read.
+        let expected = format!("unrecognised or unsupported format ({fetch_error})");
+        assert_eq!(actual, Some(expected));
+        assert!(server.requests().iter().all(|r| !r.path.starts_with("/new")), "asked an address nobody gave");
+    }
+}

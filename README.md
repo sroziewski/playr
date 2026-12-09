@@ -40,6 +40,16 @@ or without a tray, the window is minimized instead.
 Both scripts also accept a binary that is already built: `-Binary path\to\playr.exe` on
 Windows, `--binary path/to/playr` on Linux.
 
+## Decoding on the graphics card
+
+H.264 video (and HEVC, where Windows has the HEVC Video Extensions) is decoded on the graphics
+card where the system allows it. The information line then shows *GPU*. On Windows this uses
+Windows' own Media Foundation decoder with Direct3D 11, so no DLLs ship with playr. On Linux
+it uses Vulkan Video, which is built only with `--features hw-linux`. That feature compiles
+C++ (the vk-mem allocator), so a default Linux build decodes in software. When the card cannot
+decode a video, or stops part way through, playr decodes it on the processor instead. Set
+`PLAYR_HWDEC=0` to always decode on the processor.
+
 ## Build and test
 
 ```sh

@@ -382,7 +382,8 @@ fn player_opens_youtube_with_or_without_the_picture_and_asks_ytdlp_once_per_vide
     assert_eq!((sound.choice.video.as_deref(), sound.choice.audio.as_deref()), (None, Some("140")));
     assert_eq!(picture_requests_while_sound_only, 0);
     assert_eq!(both.state, State::Playing, "{both:?}");
-    assert_eq!((both.info.as_str(), both.video, both.has_audio), ("YouTube · H.264 160×120", Some((160, 120)), true));
+    let info = format!("YouTube · H.264 160×120{}", common::gpu_mark_of("dash_video.mp4"));
+    assert_eq!((both.info.as_str(), both.video, both.has_audio), (info.as_str(), Some((160, 120)), true));
     assert_eq!((both.choice.video.as_deref(), both.choice.audio.as_deref()), (Some("134"), Some("140")));
     assert_eq!(calls(&dir).len(), 1, "the second open of the same video is served from the cache: {:?}", calls(&dir));
 }

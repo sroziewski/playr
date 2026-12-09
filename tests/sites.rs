@@ -1182,9 +1182,11 @@ fn a_video_page_plays_its_best_single_file_format_with_the_sites_headers_and_reo
     assert_eq!((radio.state, radio.title.as_str(), radio.page.is_none()), (State::Playing, STATION, true));
     assert_eq!(calls_after_radio, Vec::<String>::new(), "a radio stream was taken for a page");
     let expected = |info: &str, id: &str| (State::Playing, "A test video".to_string(), info.to_string(), Some(id.to_string()), vec![]);
+    let mid = format!("TestSite · H.264 320×240{}", common::gpu_mark_of("h264_aac.mp4"));
+    let low_info = format!("TestSite · H.264 160×120{}", common::gpu_mark_of("h264_longgop_aac.mp4"));
     assert_eq!(
         [seen(&first), seen(&low), seen(&again)],
-        [expected("TestSite · H.264 320×240", "mid"), expected("TestSite · H.264 160×120", "low"), expected("TestSite · H.264 320×240", "mid")]
+        [expected(&mid, "mid"), expected(&low_info, "low"), expected(&mid, "mid")]
     );
     assert_eq!((first.seekable, first.live), (true, false));
     assert_eq!(first.page.as_ref().map(|p| (p.site.as_str(), p.formats.len())), Some(("TestSite", 3)));
@@ -1320,7 +1322,8 @@ fn with_the_setting_off_a_page_or_a_video_fetched_over_plain_http_says_it_is_une
     let remote_video = reopen(&player, || player.open(urls[1].clone()));
     player.stop();
 
-    let expected = (State::Playing, "Plain".to_string(), "TestSite · H.264 320×240".to_string(), Some("sd".to_string()), vec![UNENCRYPTED_NOTE.to_string()]);
+    let info = format!("TestSite · H.264 320×240{}", common::gpu_mark_of("h264_aac.mp4"));
+    let expected = (State::Playing, "Plain".to_string(), info, Some("sd".to_string()), vec![UNENCRYPTED_NOTE.to_string()]);
     assert_eq!(seen(&remote_page), expected, "page over plain http");
     assert_eq!(seen(&remote_video), expected, "video over plain http");
     assert_eq!(calls(), [page_call(&urls[0].replacen("http://", "https://", 1)), page_call(&urls[1])]);
@@ -1376,7 +1379,8 @@ fn with_audio_only_a_page_plays_the_sound_of_its_smallest_file_and_once_it_is_of
     assert_eq!((seen(&sound), tracks(&sound)), (sound_only.clone(), (None, true)), "audio only");
     assert_eq!((seen(&chosen_but_sound), tracks(&chosen_but_sound)), (sound_only, (None, true)), "audio only with a quality chosen");
     assert_eq!((big_while_sound_only, small_while_sound_only > 0), (0, true), "the picture formats fetched while sound only");
-    let both = (State::Playing, "A test video".to_string(), "TestSite · H.264 320×240".to_string(), Some("big".to_string()), vec![]);
+    let info = format!("TestSite · H.264 320×240{}", common::gpu_mark_of("h264_aac.mp4"));
+    let both = (State::Playing, "A test video".to_string(), info, Some("big".to_string()), vec![]);
     assert_eq!((seen(&picture), tracks(&picture)), (both, (Some((320, 240)), true)), "audio only off");
     assert_eq!(fetched("/huge.mp4"), 0);
 }
@@ -1477,7 +1481,8 @@ fn a_pornhub_link_goes_to_yt_dlp_without_its_page_being_fetched() {
     player.stop();
 
     let expected = |info: &str, choice: Option<&str>| (State::Playing, "A test clip".to_string(), info.to_string(), choice.map(str::to_string), vec![]);
-    assert_eq!((seen(&played), tracks(&played)), (expected("PornHub · H.264 320×240", Some("240p")), (Some((320, 240)), true)));
+    let info = format!("PornHub · H.264 320×240{}", common::gpu_mark_of("h264_aac.mp4"));
+    assert_eq!((seen(&played), tracks(&played)), (expected(&info, Some("240p")), (Some((320, 240)), true)));
     assert_eq!((seen(&sound), tracks(&sound)), (expected("PornHub · sound only", None), (None, true)));
     assert_eq!(other.state, State::Failed, "the stand-in proxy cannot have served a video: {other:?}");
     assert_eq!(calls(), [page_call(link)], "yt-dlp was asked about the link once, and about nothing else");

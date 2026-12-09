@@ -1100,7 +1100,7 @@ mod entry_points {
         let mut bad = Vec::new();
         for (case, choice, audio_only, chosen, codec, playlist) in cases {
             let before = server.count(playlist);
-            match playr::youtube::open(&video, &choice, audio_only, no_abort()) {
+            match playr::youtube::open(&video, &choice, audio_only, None, no_abort()) {
                 Ok(opened) => {
                     let info = opened.demuxer.info();
                     let got = (opened.choice.video.as_deref(), info.video.as_ref().map(|v| v.codec.clone()), info.audio.is_some());
@@ -1242,7 +1242,9 @@ mod player {
         let from_file = open_and_wait(&player, file.to_str().unwrap());
         player.stop();
 
-        let expected: Seen = (State::Playing, Some(6.0), true, false, Some((160, 120)), true, "HLS · H.264 160×120".into(), None, vec![]);
+        let track = open_url(&server.url("/p/index.m3u8")).expect("open").demuxer.info().video.clone().expect("video track");
+        let info = format!("HLS · H.264 160×120{}", common::gpu_mark(&track));
+        let expected: Seen = (State::Playing, Some(6.0), true, false, Some((160, 120)), true, info, None, vec![]);
         assert_eq!(seen(&from_url), expected, "from the address");
         assert_eq!(seen(&from_file), expected, "from the file");
     }
@@ -1878,7 +1880,7 @@ mod reviewer_findings {
             headers: site_headers(),
         };
 
-        let mut demux = playr::youtube::open(&video, &playr::youtube::Choice::default(), false, no_abort()).expect("open").demuxer;
+        let mut demux = playr::youtube::open(&video, &playr::youtube::Choice::default(), false, None, no_abort()).expect("open").demuxer;
         let (_, err) = drain(demux.as_mut());
 
         assert_eq!(err, None);

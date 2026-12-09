@@ -13,9 +13,27 @@ pub trait VideoDecoder {
     fn flush(&mut self) -> Vec<VideoFrame>;
     fn errors(&self) -> u64;
     fn last_error(&self) -> Option<&str>;
+    /// The graphics-card decoder doing the work, `None` when it is done on the processor.
+    fn hardware(&self) -> Option<&'static str> {
+        None
+    }
+    /// Something the user should be told, once (the graphics card gave up, say).
+    fn take_note(&mut self) -> Option<String> {
+        None
+    }
 }
 
+/// The graphics card's decoder where there is one for the track (see [`crate::hwdec`]), the
+/// software one otherwise.
 pub fn make_decoder(track: &VideoTrack) -> Result<Box<dyn VideoDecoder>, String> {
+    if let Some(dec) = crate::hwdec::open(track) {
+        return Ok(dec);
+    }
+    make_software_decoder(track)
+}
+
+/// The pure-Rust decoder for the track.
+pub fn make_software_decoder(track: &VideoTrack) -> Result<Box<dyn VideoDecoder>, String> {
     match &track.codec {
         VideoCodec::H264 => Ok(Box::new(H264Dec::new(track)?)),
         VideoCodec::Hevc => Ok(Box::new(HevcDec::new(track)?)),
@@ -100,6 +118,16 @@ fn avcc_length_size(extra: &[u8]) -> Option<usize> {
 
 fn hvcc_length_size(extra: &[u8]) -> Option<usize> {
     (extra.len() >= 23).then(|| (extra[21] & 3) as usize + 1)
+}
+
+/// The size of the length before each NAL unit in the track's packets, `None` when they use
+/// start codes (Annex B).
+pub fn nal_length_size(track: &VideoTrack) -> Option<usize> {
+    match track.codec {
+        VideoCodec::H264 => avcc_length_size(&track.extra),
+        VideoCodec::Hevc => hvcc_length_size(&track.extra),
+        _ => None,
+    }
 }
 
 /// Iterates the NAL units of a length-prefixed (AVCC / HVCC) sample. Stops at the first

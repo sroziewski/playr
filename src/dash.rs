@@ -174,15 +174,31 @@ fn short(url: &str) -> &str {
     &url[..end]
 }
 
+/// Hands out a fresh address for a remote file whose address the server stopped accepting.
+pub type Renew = Arc<dyn Fn() -> Result<String, String> + Send + Sync>;
+
 /// A remote file read with HTTP `Range` requests.
 pub struct HttpFetch {
     agent: ureq::Agent,
     /// Whether `agent` goes via the user's server.
     via: bool,
     url: std::sync::Mutex<String>,
-    origin: String,
+    origin: std::sync::Mutex<String>,
     headers: Vec<(String, String)>,
     len: u64,
+    renew: Option<Renew>,
+}
+
+/// A failed request, and the HTTP status that failed it, if the server answered.
+struct Failure {
+    status: Option<u16>,
+    message: String,
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self { status: None, message }
+    }
 }
 
 impl HttpFetch {
@@ -191,17 +207,26 @@ impl HttpFetch {
         crate::privacy::fetch(url, |a| Self::connect_once(a, headers, head))
     }
 
+    /// The file is asked for again at the address `renew` gives once the server refuses the
+    /// current one (HTTP 403 or 410), as YouTube does when its signed address has expired or
+    /// the network address it was signed for has changed.
+    pub fn with_renew(mut self, renew: Renew) -> Self {
+        self.renew = Some(renew);
+        self
+    }
+
     fn connect_once(attempt: &crate::privacy::Attempt, headers: &[(String, String)], head: u64) -> Result<(Self, Vec<u8>), String> {
         let url = attempt.url.as_str();
         let mut fetch = Self {
             via: crate::via::is_on(),
             agent: agent_for(attempt),
             url: std::sync::Mutex::new(url.to_string()),
-            origin: url.to_string(),
+            origin: std::sync::Mutex::new(url.to_string()),
             headers: headers.to_vec(),
             len: 0,
+            renew: None,
         };
-        let resp = fetch.request_at(url, 0, head)?;
+        let resp = fetch.request_at(url, 0, head).map_err(|f| f.message)?;
         let total = resp
             .headers()
             .get("content-range")
@@ -224,10 +249,28 @@ impl HttpFetch {
     }
 
     fn request(&self, from: u64, to: u64) -> Result<ureq::http::Response<ureq::Body>, String> {
+        let failure = match self.request_known(from, to) {
+            Ok(resp) => return Ok(resp),
+            Err(failure) => failure,
+        };
+        let refused = matches!(failure.status, Some(403 | 410));
+        let Some(renew) = self.renew.as_ref().filter(|_| refused) else { return Err(failure.message) };
+        let fresh = renew().map_err(|e| format!("{} ({e})", failure.message))?;
+        if fresh == *self.origin.lock().unwrap() {
+            return Err(failure.message);
+        }
+        *self.origin.lock().unwrap() = fresh.clone();
+        *self.url.lock().unwrap() = fresh;
+        self.request_known(from, to).map_err(|f| f.message)
+    }
+
+    /// Asks at the address the last redirect led to, and at the origin if that fails.
+    fn request_known(&self, from: u64, to: u64) -> Result<ureq::http::Response<ureq::Body>, Failure> {
         let cached = self.url.lock().unwrap().clone();
+        let origin = self.origin.lock().unwrap().clone();
         match self.request_at(&cached, from, to) {
-            Err(_) if cached != self.origin => {
-                let resp = self.request_at(&self.origin, from, to)?;
+            Err(_) if cached != origin => {
+                let resp = self.request_at(&origin, from, to)?;
                 *self.url.lock().unwrap() = ureq::ResponseExt::get_uri(&resp).to_string();
                 Ok(resp)
             }
@@ -235,7 +278,7 @@ impl HttpFetch {
         }
     }
 
-    fn request_at(&self, url: &str, from: u64, to: u64) -> Result<ureq::http::Response<ureq::Body>, String> {
+    fn request_at(&self, url: &str, from: u64, to: u64) -> Result<ureq::http::Response<ureq::Body>, Failure> {
         if self.via {
             crate::via::ensure_for(url, &std::sync::atomic::AtomicBool::new(false))?;
         }
@@ -243,9 +286,16 @@ impl HttpFetch {
         for (name, value) in &self.headers {
             req = req.header(name.as_str(), value.as_str());
         }
-        let resp = req.call().map_err(|e| format!("cannot download {}: {e}", short(&self.origin)))?;
+        let origin = self.origin.lock().unwrap().clone();
+        let resp = req.call().map_err(|e| Failure {
+            status: match e {
+                ureq::Error::StatusCode(code) => Some(code),
+                _ => None,
+            },
+            message: format!("cannot download {}: {e}", short(&origin)),
+        })?;
         if resp.status().as_u16() != 206 {
-            return Err(format!("{} ignored the byte range (HTTP {})", short(&self.origin), resp.status().as_u16()));
+            return Err(format!("{} ignored the byte range (HTTP {})", short(&origin), resp.status().as_u16()).into());
         }
         Ok(resp)
     }
@@ -719,7 +769,16 @@ pub struct DashFile {
 impl DashFile {
     /// Reads the header of a remote file over HTTP.
     pub fn connect(url: &str, headers: &[(String, String)]) -> Result<Self, String> {
-        let (fetch, bytes) = HttpFetch::connect(url, headers, HEAD_GUESS)?;
+        Self::connect_renewable(url, headers, None)
+    }
+
+    /// [`connect`](Self::connect) whose address is replaced by `renew`'s once the server
+    /// refuses it (see [`HttpFetch::with_renew`]).
+    pub fn connect_renewable(url: &str, headers: &[(String, String)], renew: Option<Renew>) -> Result<Self, String> {
+        let (mut fetch, bytes) = HttpFetch::connect(url, headers, HEAD_GUESS)?;
+        if let Some(renew) = renew {
+            fetch = fetch.with_renew(renew);
+        }
         Self::from_fetch(Arc::new(fetch), bytes)
     }
 

@@ -38,10 +38,17 @@ redb = "5.0.0"
 # Thumbnails in the YouTube browser.
 zune-jpeg = "0.5.15"
 
+[features]
+# Video decoding on the graphics card on Linux, through Vulkan Video (H.264). Off by default: its
+# memory allocator (vk-mem) compiles C++, so the build needs a C++ compiler.
+hw-linux = ["dep:gpu-video"]
+
 # The tray icon of "To tray" on Linux: a StatusNotifierItem over D-Bus, in pure Rust (shown by
 # KDE, and by GNOME with the AppIndicator extension Ubuntu enables), without tokio.
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
+# The hw-linux feature's decoder; without its default wgpu feature it hands out plain bytes.
+gpu-video = { version = "0.5.0", optional = true, default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Spotify's own audio (Premium accounts): sign-in, track keys and the encrypted Ogg Vorbis files;
@@ -56,6 +63,9 @@ url = "2"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_SystemInformation"] }
 # The notification-area icon of "To tray" (no default features: those are Linux GTK).
 tray-icon = { version = "0.27.0", default-features = false }
+# Video decoding on the graphics card: Windows' own H.264/HEVC decoder (Media Foundation) with
+# Direct3D 11. Bindings only, nothing compiled; the same version cpal already uses.
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Com"] }
 
 # Tests that make a real window to hide to the tray.
 # Also tests that put COM threads into the state that breaks opening the default audio device.
