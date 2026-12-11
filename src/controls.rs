@@ -50,6 +50,45 @@ pub fn mutes_spotify(playr_idle: bool, card_shown: bool) -> bool {
     playr_idle && card_shown
 }
 
+/// What a volume key (↑ or ↓) does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VolumeKey {
+    /// Sets the Spotify app's volume to this many percent.
+    Spotify(u8),
+    /// The Spotify app's volume cannot be set from here.
+    SpotifyFixed,
+    /// Sets playr's own volume (0 to 1).
+    Playr(f32),
+}
+
+/// `spotify`: the shown Spotify card's volume while mute is meant for the app (see
+/// [`mutes_spotify`]), `None` otherwise. `playr`: playr's own volume.
+pub fn volume_key(spotify: Option<Option<u8>>, playr: f32, up: bool) -> VolumeKey {
+    match spotify {
+        Some(Some(now)) => VolumeKey::Spotify(crate::spotify_remote::volume_step(now, up)),
+        Some(None) => VolumeKey::SpotifyFixed,
+        None => VolumeKey::Playr((playr + if up { 0.05 } else { -0.05 }).clamp(0.0, 1.0)),
+    }
+}
+
+/// What Space does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpaceKey {
+    Spotify,
+    Playr,
+    Nothing,
+}
+
+/// `spotify_card`: as for [`volume_key`]. A held key repeats: each repeat would be one more
+/// request to Spotify, and they could overtake each other.
+pub fn space_key(spotify_card: bool, repeat: bool) -> SpaceKey {
+    match (spotify_card, repeat) {
+        (true, false) => SpaceKey::Spotify,
+        (true, true) => SpaceKey::Nothing,
+        (false, _) => SpaceKey::Playr,
+    }
+}
+
 pub const SPEEDS: [f64; 11] = [0.25, 0.5, 0.75, 1.0, 1.05, 1.1, 1.15, 1.25, 1.5, 1.75, 2.0];
 
 pub fn speed_label(speed: f64) -> String {

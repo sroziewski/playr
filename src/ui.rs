@@ -168,6 +168,15 @@ impl App {
         card.filter(|_| controls::mutes_spotify(status.state == State::Idle, card.is_some()))
     }
 
+    /// A press of a volume key: for the Spotify app while its card is shown, else for playr.
+    fn step_volume(&mut self, ctx: &egui::Context, status: &Status, up: bool) {
+        match controls::volume_key(self.spotify_to_mute(status).map(|p| p.volume), self.volume, up) {
+            controls::VolumeKey::Spotify(volume) => self.spotify_now.command(ctx, crate::spotify_remote::Cmd::Volume(volume)),
+            controls::VolumeKey::SpotifyFixed => self.show_osd(crate::spotify_remote::VOLUME_FIXED),
+            controls::VolumeKey::Playr(volume) => self.set_volume(volume),
+        }
+    }
+
     fn toggle_mute(&mut self, ctx: &egui::Context, status: &Status) {
         if self.spotify_to_mute(status).is_some() {
             self.spotify_now.command(ctx, crate::spotify_remote::Cmd::ToggleMute);
@@ -422,25 +431,29 @@ impl App {
         if self.browser.open || self.spotify.open || self.netflix.open || self.library_window.open {
             return;
         }
-        let keys: Vec<Key> = ctx.input(|i| {
+        let keys: Vec<(Key, bool)> = ctx.input(|i| {
             i.events
                 .iter()
                 .filter_map(|e| match e {
-                    egui::Event::Key { key, pressed: true, .. } => Some(*key),
+                    egui::Event::Key { key, pressed: true, repeat, .. } => Some((*key, *repeat)),
                     _ => None,
                 })
                 .collect()
         });
         let step = SKIP_STEPS[self.skip_step];
-        for shortcut in keys.into_iter().filter_map(|key| controls::shortcut(key, text_focused)) {
+        for (shortcut, repeat) in keys.into_iter().filter_map(|(key, repeat)| Some((controls::shortcut(key, text_focused)?, repeat))) {
             match shortcut {
-                Shortcut::PlayPause => self.player.toggle_pause(),
+                Shortcut::PlayPause => match controls::space_key(self.spotify_to_mute(status).is_some(), repeat) {
+                    controls::SpaceKey::Spotify => self.spotify_now.command(ctx, crate::spotify_remote::Cmd::PlayPause),
+                    controls::SpaceKey::Playr => self.player.toggle_pause(),
+                    controls::SpaceKey::Nothing => {}
+                },
                 Shortcut::SkipBack => self.skip(status, -step),
                 Shortcut::SkipForward => self.skip(status, step),
                 Shortcut::ShorterStep => self.set_skip_step(controls::step_after(self.skip_step, -1)),
                 Shortcut::LongerStep => self.set_skip_step(controls::step_after(self.skip_step, 1)),
-                Shortcut::VolumeUp => self.set_volume(self.volume + 0.05),
-                Shortcut::VolumeDown => self.set_volume(self.volume - 0.05),
+                Shortcut::VolumeUp => self.step_volume(ctx, status, true),
+                Shortcut::VolumeDown => self.step_volume(ctx, status, false),
                 Shortcut::Mute => self.toggle_mute(ctx, status),
                 Shortcut::OpenFile => self.open_dialog(),
                 Shortcut::OpenUrl => self.url_open = true,
@@ -693,9 +706,20 @@ impl App {
                 self.toggle_mute(ctx, status);
             }
             ui.spacing_mut().slider_width = 90.0;
-            let mut volume = self.volume;
-            if ui.add(egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false)).on_hover_text("Volume (↑ ↓)").changed() {
-                self.set_volume(volume);
+            if let Some(spotify) = self.spotify_to_mute(status).map(|p| p.volume) {
+                let mut volume = spotify.unwrap_or(0);
+                let slider = ui
+                    .add_enabled(spotify.is_some(), egui::Slider::new(&mut volume, 0..=100).show_value(false))
+                    .on_hover_text("Volume of the Spotify app (↑ ↓)")
+                    .on_disabled_hover_text(crate::spotify_remote::VOLUME_FIXED);
+                if slider.changed() {
+                    self.spotify_now.command(ctx, crate::spotify_remote::Cmd::Volume(volume));
+                }
+            } else {
+                let mut volume = self.volume;
+                if ui.add(egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false)).on_hover_text("Volume (↑ ↓)").changed() {
+                    self.set_volume(volume);
+                }
             }
             ui.separator();
             if ui.button("Open").on_hover_text("Open a file (O)").clicked() {
@@ -1247,7 +1271,8 @@ impl eframe::App for App {
             self.captions = Captions::default();
         }
         self.poll_captions();
-        let title = window_title(&status.title, crate::via::is_on());
+        let spotify_title = self.spotify_to_mute(&status).map(crate::spotify_remote::label);
+        let title = title_for(spotify_title.as_deref(), &status.title, crate::via::is_on());
         if title != self.last_title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.last_title = title;
@@ -1360,6 +1385,12 @@ fn on_wayland(cc: &eframe::CreationContext<'_>) -> bool {
 /// because other programs (taskbar, Alt+Tab, window lists) can read it.
 pub fn window_title(title: &str, via_on: bool) -> String {
     if title.is_empty() || via_on { "playr".to_string() } else { format!("{title} — playr") }
+}
+
+/// [`window_title`] for what the Spotify app plays (`spotify`, while its card is shown) or
+/// else for what playr plays.
+pub fn title_for(spotify: Option<&str>, playr_title: &str, via_on: bool) -> String {
+    window_title(spotify.unwrap_or(playr_title), via_on)
 }
 
 /// The window and taskbar icon, decoded from `assets/playr.png`.

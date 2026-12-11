@@ -1755,7 +1755,9 @@ mod here {
     use super::*;
     use eframe::egui;
     use playr::spotify_app::{Playback, Stopped, is_this_computer, parse_playback, parse_playback_here};
-    use playr::spotify_remote::{Cmd, Remote, UNMUTE_VOLUME, mute_target, next_check, playr_resumed, playr_took_over, position_at, stop_note};
+    use playr::spotify_remote::{
+        Cmd, Remote, UNMUTE_VOLUME, VOLUME_STEP, label, mute_target, next_check, playr_resumed, playr_took_over, position_at, stop_note, volume_step,
+    };
     use std::sync::atomic::AtomicU64;
 
     const PLAYER: &str = "/v1/me/player";
@@ -1775,6 +1777,9 @@ mod here {
     /// How long each step of a scenario ticks. Three steps stay below the 5 s between reads
     /// while a long song plays, so every request in a scenario's log is one a step caused.
     const STEP: Duration = Duration::from_millis(1200);
+    /// Not Spotify's: the fake of [`spotify`] answers it with how many other requests it has
+    /// got so far (each counted after it was logged), so a test can wait for one to arrive.
+    const SEEN: &str = "/test/requests-seen";
 
     /// `GET /v1/me/player` as Spotify answers it while a song by two plays on `device`.
     fn player_answer(device: &str, playing: bool, progress_ms: u64) -> String {
@@ -1881,6 +1886,14 @@ mod here {
     const NOTHING: Scene = Scene { device: None, ..PLAYING_HERE };
     const READ_REFUSED: Scene = Scene { read_refused: true, ..PLAYING_HERE };
 
+    /// The route of `req`, which is counted in `seen` unless it asks for that count ([`SEEN`]).
+    fn counted<'a>(req: &'a super::fake::Req, seen: &AtomicU64) -> &'a str {
+        if req.route() != SEEN {
+            seen.fetch_add(1, Ordering::SeqCst);
+        }
+        req.route()
+    }
+
     /// A fake Web API holding what `scene` plays: a pause, play or seek changes what the next
     /// read sees. Its device list shows the app's player once `app_started` exists.
     fn spotify(scene: Scene, app_started: Option<PathBuf>) -> Server {
@@ -1889,7 +1902,9 @@ mod here {
         let gone = Arc::new(AtomicBool::new(false));
         let volume = Arc::new(AtomicU64::new(scene.volume.unwrap_or(0).into()));
         let reads = AtomicU64::new(0);
-        Server::start(move |req, _| match (req.method.as_str(), req.route()) {
+        let seen = AtomicU64::new(0);
+        Server::start(move |req, _| match (req.method.as_str(), counted(req, &seen)) {
+            ("GET", SEEN) => (200, seen.load(Ordering::SeqCst).to_string()),
             ("GET", PLAYER) => {
                 std::thread::sleep(Duration::from_millis(scene.read_delay_ms));
                 let read = reads.fetch_add(1, Ordering::SeqCst) as usize;
@@ -2036,7 +2051,15 @@ mod here {
                 "check" => remote.check_soon(),
                 "off" => said.extend(tick_for(&mut remote, &ctx, off(""), Duration::from_millis(100))),
                 "tick" => said.extend(tick_for(&mut remote, &ctx, halted(""), STEP)),
-                other => panic!("unknown action {other}"),
+                "pause" => remote.command(&ctx, Cmd::PlayPause),
+                "frame" => said.extend(remote.tick(&ctx, "", false, true).map(|note| (note, remote.shown().is_none()))),
+                other => match other.split_once(' ') {
+                    Some(("vol", percent)) => remote.command(&ctx, Cmd::Volume(percent.parse().expect("a percent"))),
+                    // The requests of the actions before are made on their own threads: the
+                    // next action's request is logged after them only once they have arrived.
+                    Some(("seen", count)) => wait_until_spotify_saw(count.parse().expect("a count")),
+                    _ => panic!("unknown action {other}"),
+                },
             }
             volumes.push(remote.shown().map(|(p, _)| p.volume));
         };
@@ -2044,8 +2067,26 @@ mod here {
         shown((said.into_iter().map(|(note, _)| note).collect::<Vec<_>>(), volumes))
     }
 
+    /// How many requests the fake Spotify of [`spotify`] has got, asked of it on [`SEEN`].
+    fn requests_seen() -> usize {
+        let base = std::env::var(spotify_app::API_ENV).expect("the fake Spotify's address");
+        let mut conn = TcpStream::connect(base.trim_start_matches("http://")).expect("reach the fake Spotify");
+        conn.write_all(format!("GET {SEEN} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        let mut answer = String::new();
+        conn.read_to_string(&mut answer).unwrap();
+        answer.rsplit("\r\n\r\n").next().and_then(|body| body.parse().ok()).unwrap_or_else(|| panic!("no count in {answer:?}"))
+    }
+
+    fn wait_until_spotify_saw(count: usize) {
+        let started = Instant::now();
+        while requests_seen() < count {
+            assert!(started.elapsed() < Duration::from_secs(10), "the fake Spotify got {} request(s) in 10 s, not {count}", requests_seen());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// (script, scene, notes, volume after each action, requests)
-    type MuteCase = (&'static str, Scene, Vec<String>, Vec<Option<Option<u8>>>, Log);
+    type MuteCase =(&'static str, Scene, Vec<String>, Vec<Option<Option<u8>>>, Log);
 
     fn check_mute(test: &str, name: &str, cases: Vec<MuteCase>) {
         let mut bad = Vec::new();
@@ -2054,7 +2095,7 @@ mod here {
             let dir = signed_in_dir(&format!("{name}_{i}"));
             let actual = run_child(test, &dir, &server, &[("PLAYR_TEST_SCRIPT", script)]);
             let wanted = shown((notes, volumes));
-            let log = server.log();
+            let log: Log = server.log().into_iter().filter(|(_, path)| path != SEEN).collect();
             expect!(bad, actual == wanted, "{script} from {:?}: (notes, volumes) = {actual}, expected {wanted}", scene.volume);
             expect!(bad, log == expected_log, "{script} from {:?}: requests {log:?}, expected {expected_log:?}", scene.volume);
         }
@@ -2153,6 +2194,290 @@ mod here {
         );
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Volume. The scripts are the mute ones (see `run_mute_script`) with "vol N": the card's
+    // slider or a volume key asking for N percent.
+
+    fn vol(volume: u8) -> Option<Option<u8>> {
+        Some(Some(volume))
+    }
+
+    fn mute_script_of_the_child() -> String {
+        run_mute_script(&std::env::var("PLAYR_TEST_SCRIPT").unwrap())
+    }
+
+    #[test]
+    fn a_volume_is_put_to_the_shown_player_capped_at_100_unless_it_is_there_already_or_cannot_be_set() {
+        const TEST: &str = "here::a_volume_is_put_to_the_shown_player_capped_at_100_unless_it_is_there_already_or_cannot_be_set";
+        if child_writes(mute_script_of_the_child) {
+            return;
+        }
+        let read = || get(PLAYER);
+        let silent = Scene { volume: Some(0), ..PLAYING_HERE };
+        let loudest = Scene { volume: Some(100), ..PLAYING_HERE };
+        let fixed = Scene { volume: None, ..PLAYING_HERE };
+        check_mute(
+            TEST,
+            "remote_volume",
+            vec![
+                ("tick, vol 30, tick", PLAYING_HERE, vec![], vec![vol(64), vol(30), vol(30)], vec![read(), put_volume(30), read()]),
+                ("tick, vol 0, tick", PLAYING_HERE, vec![], vec![vol(64), vol(0), vol(0)], vec![read(), put_volume(0), read()]),
+                ("tick, vol 100, tick", PLAYING_HERE, vec![], vec![vol(64), vol(100), vol(100)], vec![read(), put_volume(100), read()]),
+                ("tick, vol 101, tick", PLAYING_HERE, vec![], vec![vol(64), vol(100), vol(100)], vec![read(), put_volume(100), read()]),
+                ("tick, vol 255, tick", PLAYING_HERE, vec![], vec![vol(64), vol(100), vol(100)], vec![read(), put_volume(100), read()]),
+                // One after the other, each answered before the next.
+                (
+                    "tick, vol 30, tick, vol 31, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(30), vol(31), vol(31)],
+                    vec![read(), put_volume(30), read(), put_volume(31), read()],
+                ),
+                // Where the player already is.
+                ("tick, vol 64, tick", PLAYING_HERE, vec![], vec![vol(64); 3], vec![read()]),
+                ("tick, vol 0, tick", silent, vec![], vec![vol(0); 3], vec![read()]),
+                ("tick, vol 130, tick", loudest, vec![], vec![vol(100); 3], vec![read()]),
+                ("tick, vol 30, tick", fixed, vec![], vec![Some(None); 3], vec![read()]),
+                ("tick, vol 30, tick", NOTHING, vec![], vec![None; 3], vec![read()]),
+            ],
+        );
+    }
+
+    #[test]
+    fn volumes_asked_while_a_command_is_on_its_way_wait_and_only_the_last_is_sent_after_its_answer() {
+        const TEST: &str = "here::volumes_asked_while_a_command_is_on_its_way_wait_and_only_the_last_is_sent_after_its_answer";
+        if child_writes(mute_script_of_the_child) {
+            return;
+        }
+        let read = || get(PLAYER);
+        let next = || post(&format!("/v1/me/player/next?{ON_DEVICE}"));
+        check_mute(
+            TEST,
+            "remote_volume_waiting",
+            vec![
+                // The card shows each at once; 40 is never sent.
+                (
+                    "tick, vol 30, vol 40, vol 20, tick, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(40), vol(20), vol(20), vol(20)],
+                    vec![read(), put_volume(30), read(), put_volume(20), read()],
+                ),
+                (
+                    "tick, vol 30, vol 140, tick, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(100), vol(100), vol(100)],
+                    vec![read(), put_volume(30), read(), put_volume(100), read()],
+                ),
+                // Back to where the player was before the one on its way.
+                (
+                    "tick, vol 30, vol 64, tick, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(64), vol(64), vol(64)],
+                    vec![read(), put_volume(30), read(), put_volume(64), read()],
+                ),
+                // The last one asked is what the one on its way has set by then.
+                (
+                    "tick, vol 30, vol 40, vol 30, tick, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(40), vol(30), vol(30), vol(30)],
+                    vec![read(), put_volume(30), read()],
+                ),
+                // Behind a button that is not a volume.
+                (
+                    "tick, next, vol 40, tick, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(64), vol(40), vol(40), vol(40)],
+                    vec![read(), next(), read(), put_volume(40), read()],
+                ),
+                // Another button pressed while the 40 waits: it goes out at once, beside the 30,
+                // and the 40 follows its answer. (The second read is the 30's own.)
+                (
+                    "tick, vol 30, vol 40, seen 2, next, tick, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(40), vol(40), vol(40), vol(40), vol(40)],
+                    vec![read(), put_volume(30), next(), read(), read(), put_volume(40), read()],
+                ),
+                // The answer says the app is gone (the pause closed it): the 40 is not sent.
+                (
+                    "tick, pause, vol 40, tick, tick",
+                    Scene { gone_when_paused: true, ..PLAYING_HERE },
+                    vec![],
+                    vec![vol(64), vol(64), vol(40), None, None],
+                    vec![read(), put(PAUSE_HERE), read()],
+                ),
+                // Asked while a routine read is on its way (it takes 0.6 s here): sent at once,
+                // as that read is no change that it could overtake; the read's answer is dropped.
+                (
+                    "tick, check, frame, seen 2, vol 30, tick, tick",
+                    Scene { read_delay_ms: 600, ..PLAYING_HERE },
+                    vec![],
+                    vec![vol(64), vol(64), vol(64), vol(64), vol(30), vol(30), vol(30)],
+                    vec![read(), read(), put_volume(30), read()],
+                ),
+                // A mute pressed while a volume is on its way is dropped, as behind any button.
+                ("tick, vol 30, mute, tick", PLAYING_HERE, vec![], vec![vol(64), vol(30), vol(30), vol(30)], vec![read(), put_volume(30), read()]),
+                // Native switched off: the read after the 30 still comes, the 40 never goes out.
+                (
+                    "tick, vol 30, vol 40, seen 2, off, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(40), vol(40), None, vol(30)],
+                    vec![read(), put_volume(30), read(), read()],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn no_volume_is_sent_while_the_app_is_being_stopped_and_a_stop_drops_the_waiting_one() {
+        const TEST: &str = "here::no_volume_is_sent_while_the_app_is_being_stopped_and_a_stop_drops_the_waiting_one";
+        if child_writes(mute_script_of_the_child) {
+            return;
+        }
+        let read = || get(PLAYER);
+        check_mute(
+            TEST,
+            "remote_volume_stopping",
+            vec![
+                (
+                    "tick, stop, vol 30, tick",
+                    Scene { pause_delay_ms: 400, ..PLAYING_HERE },
+                    vec![PAUSED.into()],
+                    vec![vol(64); 4],
+                    vec![read(), put(PAUSE_HERE), read()],
+                ),
+                // The 30 was sent before the stop and its read still comes (the third); the
+                // waiting 40 is gone, and the read after the stop shows what Spotify has.
+                (
+                    "tick, vol 30, vol 40, seen 2, stop, tick",
+                    PLAYING_HERE,
+                    vec![PAUSED.into()],
+                    vec![vol(64), vol(30), vol(40), vol(40), vol(40), vol(30)],
+                    vec![read(), put_volume(30), put(PAUSE_HERE), read(), read()],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn sliding_to_silence_remembers_the_volume_it_left_for_the_next_unmute() {
+        const TEST: &str = "here::sliding_to_silence_remembers_the_volume_it_left_for_the_next_unmute";
+        if child_writes(mute_script_of_the_child) {
+            return;
+        }
+        assert_eq!(UNMUTE_VOLUME, 50);
+        let read = || get(PLAYER);
+        check_mute(
+            TEST,
+            "remote_volume_silence",
+            vec![
+                (
+                    "tick, vol 0, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(0), vol(0), vol(64), vol(64)],
+                    vec![read(), put_volume(0), read(), put_volume(64), read()],
+                ),
+                // Down to 5 first: silence is left from 5, not from the 64 at the start.
+                (
+                    "tick, vol 5, tick, vol 0, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(5), vol(5), vol(0), vol(0), vol(5), vol(5)],
+                    vec![read(), put_volume(5), read(), put_volume(0), read(), put_volume(5), read()],
+                ),
+                // A drag: the 2 and the 0 wait behind the 30. Silence is left from the 64 before
+                // the drag, not from its last step.
+                (
+                    "tick, vol 30, vol 2, vol 0, tick, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(2), vol(0), vol(0), vol(0), vol(64), vol(64)],
+                    vec![read(), put_volume(30), read(), put_volume(0), read(), put_volume(64), read()],
+                ),
+                // The drag ends where its first step had put the player (nothing more to send),
+                // so the 0 after it leaves 30, not the 64 before the drag.
+                (
+                    "tick, vol 30, vol 40, vol 30, tick, tick, vol 0, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(30), vol(40), vol(30), vol(30), vol(30), vol(0), vol(0), vol(30), vol(30)],
+                    vec![read(), put_volume(30), read(), put_volume(0), read(), put_volume(30), read()],
+                ),
+                // A stop ends a drag: the 0 after it leaves the 30 Spotify was given, not the 64
+                // before the drag. (The second read after the pause is the 30's own.)
+                (
+                    "tick, vol 30, vol 2, seen 2, stop, tick, vol 0, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![PAUSED.into()],
+                    vec![vol(64), vol(30), vol(2), vol(2), vol(2), vol(30), vol(0), vol(0), vol(30), vol(30)],
+                    vec![read(), put_volume(30), put(PAUSE_HERE), read(), read(), put_volume(0), read(), put_volume(30), read()],
+                ),
+                // Asking for silence on a muted player does not forget the volume before the mute.
+                (
+                    "tick, mute, tick, vol 0, tick, mute, tick",
+                    PLAYING_HERE,
+                    vec![],
+                    vec![vol(64), vol(0), vol(0), vol(0), vol(0), vol(64), vol(64)],
+                    vec![read(), put_volume(0), read(), put_volume(64), read()],
+                ),
+                // Silent from the start: nothing to remember, so the default.
+                (
+                    "tick, vol 0, tick, mute, tick",
+                    Scene { volume: Some(0), ..PLAYING_HERE },
+                    vec![],
+                    vec![vol(0), vol(0), vol(0), vol(50), vol(50)],
+                    vec![read(), put_volume(50), read()],
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn a_refused_volume_is_told_and_the_one_waiting_behind_it_is_not_sent() {
+        const TEST: &str = "here::a_refused_volume_is_told_and_the_one_waiting_behind_it_is_not_sent";
+        if child_writes(mute_script_of_the_child) {
+            return;
+        }
+        let read = || get(PLAYER);
+        let premium = Scene { set_volume: (403, PREMIUM_REFUSAL), ..PLAYING_HERE };
+        let broken = Scene { set_volume: (500, SERVER_ERROR), ..PLAYING_HERE };
+        check_mute(
+            TEST,
+            "remote_volume_failed",
+            vec![
+                // Spotify is read again at once, so the card is back at the real volume.
+                (
+                    "tick, vol 30, tick",
+                    premium,
+                    vec![format!("Spotify: {PREMIUM_NEEDED}")],
+                    vec![vol(64), vol(30), vol(64)],
+                    vec![read(), put_volume(30), read()],
+                ),
+                (
+                    "tick, vol 30, vol 40, tick, tick",
+                    premium,
+                    vec![format!("Spotify: {PREMIUM_NEEDED}")],
+                    vec![vol(64), vol(30), vol(40), vol(64), vol(64)],
+                    vec![read(), put_volume(30), read()],
+                ),
+                (
+                    "tick, vol 20, vol 10, tick, tick",
+                    broken,
+                    vec![format!("Spotify: {REFUSED_500}")],
+                    vec![vol(64), vol(20), vol(10), vol(64), vol(64)],
+                    vec![read(), put_volume(20), read()],
+                ),
+            ],
+        );
+    }
+
     /// Clicks the card's button labelled `label`; returns what the card reported.
     fn click_card(p: &Playback, label: &str) -> Vec<Cmd> {
         fn find(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
@@ -2162,6 +2487,12 @@ mod here {
                 _ => None,
             }
         }
+        click_card_at(p, &format!("button {label}"), |shapes| shapes.iter().find_map(|s| find(&s.shape, label)))
+    }
+
+    /// Clicks the card where `locate` points in the shapes of its first frame (`what`, for
+    /// the failure when it points nowhere); returns what the card reported.
+    fn click_card_at(p: &Playback, what: &str, locate: impl Fn(&[egui::epaint::ClippedShape]) -> Option<egui::Pos2>) -> Vec<Cmd> {
         let ctx = egui::Context::default();
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0));
         let mut cmds = Vec::new();
@@ -2182,11 +2513,88 @@ mod here {
             let mut output = ctx.run_ui(input, |ui| cmds.extend(playr::ui_spotify_now::card(ui, screen, p, 12.0)));
             output.textures_delta.clear();
             if step == 0 {
-                at = output.shapes.iter().find_map(|s| find(&s.shape, label));
-                assert!(at.is_some(), "the card has no button {label}");
+                at = locate(&output.shapes);
+                assert!(at.is_some(), "the card has no {what}");
             }
         }
         cmds
+    }
+
+    /// Every shape of a frame, the nested ones taken apart.
+    fn flat_shapes(shapes: &[egui::epaint::ClippedShape]) -> Vec<&egui::Shape> {
+        fn add<'a>(shape: &'a egui::Shape, all: &mut Vec<&'a egui::Shape>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| add(s, all)),
+                other => all.push(other),
+            }
+        }
+        let mut all = Vec::new();
+        shapes.iter().for_each(|s| add(&s.shape, &mut all));
+        all
+    }
+
+    /// The rail of the card's volume slider: the widest rectangle left of the text `value`
+    /// in its row. (egui paints a slider's rail over the slider's whole width; the centre
+    /// of the rail is the middle of the slider's range and its ends are the range's ends.)
+    fn volume_rail(shapes: &[egui::epaint::ClippedShape], value: &str) -> Option<egui::Rect> {
+        let all = flat_shapes(shapes);
+        let text = all.iter().find_map(|s| match s {
+            egui::Shape::Text(t) if t.galley.text() == value => Some(egui::Rect::from_min_size(t.pos, t.galley.size())),
+            _ => None,
+        })?;
+        all.iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) if r.rect.right() <= text.left() && r.rect.top() < text.bottom() && r.rect.bottom() > text.top() => Some(r.rect),
+                _ => None,
+            })
+            .max_by(|a, b| a.width().total_cmp(&b.width()))
+    }
+
+    /// The texts of the card's volume row: a percent or the dash of a volume that cannot be set.
+    fn volume_texts(p: &Playback) -> Vec<String> {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut output = egui::Context::default().run_ui(input, |ui| {
+            playr::ui_spotify_now::card(ui, screen, p, 12.0);
+        });
+        output.textures_delta.clear();
+        flat_shapes(&output.shapes)
+            .into_iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .filter(|t| t.ends_with('%') || t == "—")
+            .collect()
+    }
+
+    #[test]
+    fn the_cards_volume_slider_shows_the_percent_and_a_click_on_its_rail_asks_for_the_volume_there() {
+        // (volume, the text beside the slider, how far along the rail the click is, reported)
+        let cases: [(Option<u8>, &str, f32, &[Cmd]); 8] = [
+            (Some(64), "64%", 0.0, &[Cmd::Volume(0)]),
+            (Some(64), "64%", 0.5, &[Cmd::Volume(50)]),
+            (Some(64), "64%", 1.0, &[Cmd::Volume(100)]),
+            (Some(0), "0%", 1.0, &[Cmd::Volume(100)]),
+            (Some(100), "100%", 0.0, &[Cmd::Volume(0)]),
+            (Some(37), "37%", 0.5, &[Cmd::Volume(50)]),
+            (None, "—", 0.5, &[]),
+            (None, "—", 1.0, &[]),
+        ];
+        let mut bad = Vec::new();
+        for (volume, text, along, expected) in cases {
+            let p = Playback { volume, ..joga(HOST, true) };
+            let texts = volume_texts(&p);
+            expect!(bad, texts == [text], "volume {volume:?}: the volume row says {texts:?}, expected [{text:?}]");
+            // One point inside either end, so the click is on the rail and not beside it.
+            let mut actual = click_card_at(&p, &format!("slider left of {text}"), |shapes| {
+                volume_rail(shapes, text).map(|rail| egui::pos2(rail.left() + 1.0 + along * (rail.width() - 2.0), rail.center().y))
+            });
+            // The press and the release are two frames on the same spot.
+            actual.dedup();
+            expect!(bad, actual == expected, "volume {volume:?}, click {along} along the rail: {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
     }
 
     #[test]
@@ -2207,6 +2615,55 @@ mod here {
 
     // -----------------------------------------------------------------------------------------
     // Pure rules.
+
+    #[test]
+    fn a_volume_key_moves_the_volume_by_5_and_stays_within_0_and_100() {
+        assert_eq!(VOLUME_STEP, 5);
+        let cases = [
+            (0, true, 5),
+            (0, false, 0),
+            (3, true, 8),
+            (3, false, 0),
+            (4, false, 0),
+            (5, true, 10),
+            (5, false, 0),
+            (6, false, 1),
+            (64, true, 69),
+            (64, false, 59),
+            (94, true, 99),
+            (95, true, 100),
+            (95, false, 90),
+            (96, true, 100),
+            (98, true, 100),
+            (98, false, 93),
+            (100, true, 100),
+            (100, false, 95),
+            // No player reports more than 100; up from there still ends at 100.
+            (255, true, 100),
+        ];
+        let mut bad = Vec::new();
+        for (volume, up, expected) in cases {
+            let actual = volume_step(volume, up);
+            expect!(bad, actual == expected, "volume_step({volume}, {up}) = {actual}, expected {expected}");
+        }
+        finish(bad);
+    }
+
+    #[test]
+    fn the_label_is_the_title_then_the_artists_and_the_title_alone_without_them() {
+        let cases = [
+            ("a song by two", "Jóga", "Björk, Guest Two", "Jóga — Björk, Guest Two"),
+            ("no artists", "Jóga", "", "Jóga"),
+            ("a dash in the title", "Live — Part 2", "Solo", "Live — Part 2 — Solo"),
+        ];
+        let mut bad = Vec::new();
+        for (case, title, by, expected) in cases {
+            // The album ("Homogenic") and the player's name are no part of the label.
+            let actual = label(&Playback { title: title.into(), by: by.into(), ..joga(HOST, false) });
+            expect!(bad, actual == expected, "{case}: label({title:?} by {by:?}) = {actual:?}, expected {expected:?}");
+        }
+        finish(bad);
+    }
 
     #[test]
     fn playr_takes_over_only_when_its_source_changes_to_a_non_empty_one() {

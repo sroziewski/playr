@@ -5,7 +5,7 @@ use eframe::egui::{self, Align, Color32, FontId, Layout, RichText, UiBuilder, ve
 
 use crate::media::format_time;
 use crate::spotify_app::Playback;
-use crate::spotify_remote::Cmd;
+use crate::spotify_remote::{Cmd, VOLUME_FIXED};
 
 const WIDTH: f32 = 460.0;
 
@@ -13,7 +13,7 @@ const WIDTH: f32 = 460.0;
 /// on the progress bar.
 pub fn card(ui: &mut egui::Ui, rect: egui::Rect, p: &Playback, position: f64) -> Option<Cmd> {
     let width = WIDTH.min(rect.width() - 24.0).max(120.0);
-    let area = egui::Rect::from_center_size(rect.center(), vec2(width, 170.0));
+    let area = egui::Rect::from_center_size(rect.center(), vec2(width, 204.0));
     let mut cmd = None;
     ui.scope_builder(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Center)), |ui| {
         ui.label(RichText::new(if p.playing { "Spotify app · playing" } else { "Spotify app · paused" }).color(Color32::from_rgb(30, 215, 96)).size(13.0));
@@ -57,10 +57,25 @@ pub fn card(ui: &mut egui::Ui, rect: egui::Rect, p: &Playback, position: f64) ->
             let mute = ui
                 .add_enabled(p.volume.is_some(), big(if muted { "🔇" } else { "🔊" }))
                 .on_hover_text(if muted { "Unmute the Spotify app (M)" } else { "Mute the Spotify app (M)" })
-                .on_disabled_hover_text("Spotify does not let this player's volume be set");
+                .on_disabled_hover_text(VOLUME_FIXED);
             if mute.clicked() {
                 cmd = Some(Cmd::ToggleMute);
             }
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let slider_width = (ui.available_width() - 56.0).clamp(40.0, 160.0);
+            ui.add_space(((ui.available_width() - slider_width - 56.0) / 2.0).max(0.0));
+            ui.spacing_mut().slider_width = slider_width;
+            let mut volume = p.volume.unwrap_or(0);
+            let slider = ui
+                .add_enabled(p.volume.is_some(), egui::Slider::new(&mut volume, 0..=100).show_value(false))
+                .on_hover_text("Volume of the Spotify app (↑ ↓)")
+                .on_disabled_hover_text(VOLUME_FIXED);
+            if slider.changed() {
+                cmd = Some(Cmd::Volume(volume));
+            }
+            ui.monospace(p.volume.map_or("—".to_string(), |v| format!("{v}%")));
         });
     });
     cmd

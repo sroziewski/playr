@@ -21,6 +21,8 @@ pub enum Cmd {
     Seek(f64),
     /// Silences the app, or brings back the volume it had.
     ToggleMute,
+    /// Sets the app's volume, in percent.
+    Volume(u8),
 }
 
 /// The volume unmuting sets when the one before the mute is not known.
@@ -30,6 +32,21 @@ pub const UNMUTE_VOLUME: u8 = 50;
 /// it was last muted from here.
 pub fn mute_target(volume: u8, before: Option<u8>) -> u8 {
     if volume > 0 { 0 } else { before.filter(|&v| v > 0).unwrap_or(UNMUTE_VOLUME) }
+}
+
+pub const VOLUME_FIXED: &str = "Spotify does not let this player's volume be set";
+
+/// How far one press of a volume key moves the app's volume, in percent.
+pub const VOLUME_STEP: u8 = 5;
+
+/// The volume one press of a volume key sets on a player at `volume`.
+pub fn volume_step(volume: u8, up: bool) -> u8 {
+    if up { volume.saturating_add(VOLUME_STEP).min(100) } else { volume.saturating_sub(VOLUME_STEP) }
+}
+
+/// "Title — artists" of what the app plays.
+pub fn label(p: &Playback) -> String {
+    if p.by.is_empty() { p.title.clone() } else { format!("{} — {}", p.title, p.by) }
 }
 
 /// Whether playr itself started playing something new: its source changed to a non-empty
@@ -85,6 +102,12 @@ pub struct Remote {
     /// `check` carries out a button, so its failure is worth telling.
     commanding: bool,
     volume_before_mute: Option<u8>,
+    /// The volume asked for while another command was on its way: sent once that one
+    /// answered, so that a drag's requests cannot overtake each other on the network.
+    volume_wanted: Option<u8>,
+    /// The volume before the first of a run of volume commands (a drag of the slider): what
+    /// unmuting brings back when the run ends at 0, rather than the last step before it.
+    volume_slide_from: Option<u8>,
     stop: Option<Receiver<Result<Stopped, String>>>,
     /// playr's source and whether it played, at the last tick; `None` before the first.
     last: Option<(String, bool)>,
@@ -107,14 +130,15 @@ impl Remote {
     /// "Title — artists" and whether it plays, for the Spotify window's line.
     pub fn summary(&self) -> Option<(String, bool)> {
         let p = self.shown.as_ref()?;
-        let label = if p.by.is_empty() { p.title.clone() } else { format!("{} — {}", p.title, p.by) };
-        Some((label, p.playing))
+        Some((label(p), p.playing))
     }
 
     fn start_stop(&mut self, ctx: &egui::Context, job: impl FnOnce() -> Result<Stopped, String> + Send + 'static) {
         // A read already on its way could bring back a card for an app that is closing.
         self.check = None;
         self.commanding = false;
+        self.volume_wanted = None;
+        self.volume_slide_from = None;
         self.stop = Some(spawn(ctx, job));
     }
 
@@ -154,6 +178,7 @@ impl Remote {
             self.check = None;
             let mut failed = false;
             let commanded = std::mem::take(&mut self.commanding);
+            let volume_wanted = self.volume_wanted.take();
             // A failed read leaves the card as it was; the next one may get through.
             match answer {
                 Ok(p) => self.shown = p,
@@ -165,6 +190,12 @@ impl Remote {
             }
             // The card shows what the command was meant to do; ask again at once.
             self.read_at = (!failed).then(Instant::now);
+            if let Some(volume) = volume_wanted.filter(|_| !failed) {
+                self.command(ctx, Cmd::Volume(volume));
+            }
+            if !self.commanding {
+                self.volume_slide_from = None;
+            }
         }
         let due = next_check(self.shown.as_ref());
         let waited = self.read_at.map(|t| t.elapsed());
@@ -205,6 +236,27 @@ impl Remote {
                 self.volume_before_mute = Some(now);
             }
         }
+        if let Cmd::Volume(wanted) = cmd {
+            let Some(now) = shown.volume else { return };
+            if self.stop.is_some() {
+                return;
+            }
+            volume = wanted.min(100);
+            let from = *self.volume_slide_from.get_or_insert(now);
+            if volume == 0 && from > 0 {
+                self.volume_before_mute = Some(from);
+            }
+            if self.commanding {
+                self.volume_wanted = Some(volume);
+                if let Some(p) = &mut self.shown {
+                    p.volume = Some(volume);
+                }
+                return;
+            }
+            if volume == now {
+                return;
+            }
+        }
         let playing = shown.playing;
         let device = shown.id;
         if let Some(p) = &mut self.shown {
@@ -219,7 +271,7 @@ impl Remote {
                     p.progress_ms = ((secs.max(0.0) * 1000.0) as u64).min(p.duration_ms);
                     self.read_at = Some(now);
                 }
-                Cmd::ToggleMute => p.volume = Some(volume),
+                Cmd::ToggleMute | Cmd::Volume(_) => p.volume = Some(volume),
                 _ => {}
             }
         }
@@ -230,7 +282,7 @@ impl Remote {
                 Cmd::Next => spotify_app::control_on(Control::Next, device),
                 Cmd::PlayPause => spotify_app::control_on(if playing { Control::Pause } else { Control::Resume }, device),
                 Cmd::Seek(secs) => spotify_app::seek((secs.max(0.0) * 1000.0) as u64, device),
-                Cmd::ToggleMute => spotify_app::set_volume(volume, device),
+                Cmd::ToggleMute | Cmd::Volume(_) => spotify_app::set_volume(volume, device),
                 Cmd::Stop => Ok(()),
             }?;
             std::thread::sleep(Duration::from_millis(400));
